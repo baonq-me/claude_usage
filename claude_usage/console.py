@@ -22,9 +22,12 @@ LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
 BAR_WIDTH = 30
 
 
-def _fetch() -> tuple[dict | None, str | None]:
+def _fetch() -> tuple:
+    """(data, None) on success, (None, error) on failure, (None, error, hold_s) when rate limited."""
     try:
         return usage.summarize(usage.fetch_raw()), None
+    except usage.RateLimited as e:
+        return None, str(e), e.hold_s
     except (oauth.AuthError, requests.RequestException, ValueError) as e:
         return None, str(e)
 
@@ -49,23 +52,29 @@ class Poller:
         self.last_ok: float | None = None
         self.failures = 0
         self.next_at = 0.0
+        self.held_until: float | None = None  # set after a 429: no request before this
 
     def due(self) -> bool:
         return self.clock() >= self.next_at
 
-    def apply(self, new: dict | None, error: str | None) -> None:
+    def apply(self, new: dict | None, error: str | None, hold_s: float | None = None) -> None:
         now = self.clock()
+        self.held_until = None
         if new is not None:
             self.summary, self.last_ok, self.error, self.failures = new, now, None, 0
         else:  # keep the last good numbers; try again sooner
             self.error, self.failures = error or "update failed", self.failures + 1
         self.next_at = now + retry_delay(self.failures, self.interval)
+        if hold_s:  # rate limited: wait exactly as long as the server asked, no fast retries
+            self.next_at = self.held_until = now + hold_s
 
     def poll(self) -> None:
         self.apply(*self.fetch())
 
     def update_now(self) -> None:
-        self.next_at = 0.0
+        """Update at once, unless a rate-limit hold is still running."""
+        if self.held_until is None or self.clock() >= self.held_until:
+            self.next_at = 0.0
 
 
 def _parse_ts(ts: str | None) -> dt.datetime | None:
@@ -124,7 +133,7 @@ def relogin_text(tokens: dict | None, now: float) -> str | None:
 
 def render(summary: dict | None, error: str | None, last_ok: float | None,
            next_at: float, fetching: bool, st: _Style, tokens: dict | None = None,
-           failures: int = 0) -> list[str]:
+           failures: int = 0, held: bool = False) -> list[str]:
     now = time.time()
     lines = [st.bold("Claude usage"), ""]
     if summary is None:
@@ -151,6 +160,8 @@ def render(summary: dict | None, error: str | None, last_ok: float | None,
     updated = dt.datetime.fromtimestamp(last_ok).strftime("%H:%M:%S") if last_ok else "never"
     if fetching:
         status = "updating…"
+    elif held:
+        status = f"rate limited, next try in {_fmt_span(next_at - now)}"
     elif failures:
         status = f"retrying in {_fmt_span(next_at - now)} ({failures} failed in a row)"
     else:
@@ -227,7 +238,7 @@ def run(interval: int) -> int:
                 tokens = _login_status()  # a fetch may have refreshed (and replaced) tokens
                 worker = None
             _draw(render(poller.summary, poller.error, poller.last_ok, poller.next_at,
-                         worker is not None, st, tokens, poller.failures))
+                         worker is not None, st, tokens, poller.failures, poller.held_until is not None))
             ready, _, _ = select.select([sys.stdin], [], [], 0.25)
             if ready:
                 key = sys.stdin.read(1).lower()
