@@ -2,16 +2,21 @@
 
 Keys: r = update now, q = quit. Without a terminal (e.g. run as a service),
 it prints one summary line per update instead.
+
+Bad networks: a failed update keeps the last good numbers on screen and is retried
+sooner (CONSOLE_RETRY_MIN_S, doubling, up to the interval). Updates run in a
+background thread, so the screen and keys stay responsive while a request waits.
 """
 import datetime as dt
 import os
 import select
 import sys
+import threading
 import time
 
 import requests
 
-from . import oauth, store, usage
+from . import config, oauth, store, usage
 
 LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
 BAR_WIDTH = 30
@@ -22,6 +27,45 @@ def _fetch() -> tuple[dict | None, str | None]:
         return usage.summarize(usage.fetch_raw()), None
     except (oauth.AuthError, requests.RequestException, ValueError) as e:
         return None, str(e)
+
+
+def retry_delay(failures: int, interval: float, base: float | None = None) -> float:
+    """Wait before the next try after `failures` failed updates in a row: base, 2x, 4x, ... <= interval."""
+    base = config.CONSOLE_RETRY_MIN_S if base is None else base
+    if failures <= 0:
+        return interval
+    return min(interval, base * 2 ** (failures - 1))
+
+
+class Poller:
+    """Update state and schedule, independent of the screen (so it can be tested with a fake clock)."""
+
+    def __init__(self, interval: float, fetch=None, clock=time.time):
+        self.interval = interval
+        self.fetch = fetch or (lambda: _fetch())
+        self.clock = clock
+        self.summary: dict | None = None
+        self.error: str | None = None
+        self.last_ok: float | None = None
+        self.failures = 0
+        self.next_at = 0.0
+
+    def due(self) -> bool:
+        return self.clock() >= self.next_at
+
+    def apply(self, new: dict | None, error: str | None) -> None:
+        now = self.clock()
+        if new is not None:
+            self.summary, self.last_ok, self.error, self.failures = new, now, None, 0
+        else:  # keep the last good numbers; try again sooner
+            self.error, self.failures = error or "update failed", self.failures + 1
+        self.next_at = now + retry_delay(self.failures, self.interval)
+
+    def poll(self) -> None:
+        self.apply(*self.fetch())
+
+    def update_now(self) -> None:
+        self.next_at = 0.0
 
 
 def _parse_ts(ts: str | None) -> dt.datetime | None:
@@ -79,7 +123,8 @@ def relogin_text(tokens: dict | None, now: float) -> str | None:
 
 
 def render(summary: dict | None, error: str | None, last_ok: float | None,
-           next_at: float, fetching: bool, st: _Style, tokens: dict | None = None) -> list[str]:
+           next_at: float, fetching: bool, st: _Style, tokens: dict | None = None,
+           failures: int = 0) -> list[str]:
     now = time.time()
     lines = [st.bold("Claude usage"), ""]
     if summary is None:
@@ -104,7 +149,12 @@ def render(summary: dict | None, error: str | None, last_ok: float | None,
         urgent = at is not None and at - now < 3 * 86400
         lines.append(st.red(f"  {relogin}") if urgent else st.dim(f"  {relogin}"))
     updated = dt.datetime.fromtimestamp(last_ok).strftime("%H:%M:%S") if last_ok else "never"
-    status = "updating…" if fetching else f"next update in {_fmt_span(next_at - now)}"
+    if fetching:
+        status = "updating…"
+    elif failures:
+        status = f"retrying in {_fmt_span(next_at - now)} ({failures} failed in a row)"
+    else:
+        status = f"next update in {_fmt_span(next_at - now)}"
     lines.append(st.dim(f"  updated {updated} · {status}"))
     lines.append(st.dim("  [r] update now   [q] quit"))
     return lines
@@ -117,16 +167,36 @@ def _draw(lines: list[str]) -> None:
 
 
 def _run_plain(interval: int) -> None:
+    poller = Poller(interval)
     while True:
-        summary, err = _fetch()
+        poller.poll()
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        if err:
-            print(f"{stamp} error: {err}", flush=True)
+        if poller.error:
+            wait = _fmt_span(poller.next_at - time.time())
+            print(f"{stamp} error: {poller.error} (retrying in {wait})", flush=True)
         else:
-            parts = [f"{LABELS[k]} {w['used']:.1f}% used (resets {w['resets_at']})" for k, w in summary.items()]
+            parts = [f"{LABELS[k]} {w['used']:.1f}% used (resets {w['resets_at']})" for k, w in poller.summary.items()]
             relogin = relogin_text(_login_status(), time.time())
             print(f"{stamp} " + " | ".join(parts + ([relogin] if relogin else [])), flush=True)
-        time.sleep(interval)
+        time.sleep(max(0.0, poller.next_at - time.time()))
+
+
+class _Worker:
+    """Runs one fetch in a daemon thread; never lets an exception kill the console."""
+
+    def __init__(self, fetch):
+        self.result: tuple[dict | None, str | None] | None = None
+        self._thread = threading.Thread(target=self._run, args=(fetch,), daemon=True)
+        self._thread.start()
+
+    def _run(self, fetch):
+        try:
+            self.result = fetch()
+        except Exception as e:  # noqa: BLE001 - shown on screen, console keeps running
+            self.result = (None, f"{type(e).__name__}: {e}")
+
+    def done(self) -> bool:
+        return not self._thread.is_alive()
 
 
 def run(interval: int) -> int:
@@ -143,28 +213,28 @@ def run(interval: int) -> int:
     st = _Style(enabled="NO_COLOR" not in os.environ)
     fd = sys.stdin.fileno()
     saved = termios.tcgetattr(fd)
-    summary = error = last_ok = None
+    poller = Poller(interval)
     tokens = _login_status()
-    next_at = 0.0
+    worker: _Worker | None = None
     try:
         tty.setcbreak(fd)
         sys.stdout.write("\033[?25l\033[2J")  # hide cursor, clear once
         while True:
-            if time.time() >= next_at:
-                _draw(render(summary, error, last_ok, next_at, True, st, tokens))
-                new, error = _fetch()
-                tokens = _login_status()  # a fetch may have refreshed (and re-saved) tokens
-                if new is not None:  # on failure keep showing the last good data
-                    summary, last_ok = new, time.time()
-                next_at = time.time() + interval
-            _draw(render(summary, error, last_ok, next_at, False, st, tokens))
-            ready, _, _ = select.select([sys.stdin], [], [], 1.0)
+            if worker is None and poller.due():
+                worker = _Worker(poller.fetch)
+            if worker is not None and worker.done():
+                poller.apply(*worker.result)
+                tokens = _login_status()  # a fetch may have refreshed (and replaced) tokens
+                worker = None
+            _draw(render(poller.summary, poller.error, poller.last_ok, poller.next_at,
+                         worker is not None, st, tokens, poller.failures))
+            ready, _, _ = select.select([sys.stdin], [], [], 0.25)
             if ready:
                 key = sys.stdin.read(1).lower()
                 if key == "q":
-                    break
-                if key == "r":
-                    next_at = 0.0
+                    break  # a pending request is abandoned (daemon thread)
+                if key == "r" and worker is None:
+                    poller.update_now()
     except KeyboardInterrupt:
         pass
     finally:
