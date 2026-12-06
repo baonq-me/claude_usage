@@ -1,9 +1,10 @@
 """HTTP with short timeouts and retry on transient failures.
 
 Transient: connection refused/reset/dropped, timeouts, responses cut off mid-way
-(ChunkedEncodingError / ContentDecodingError), and HTTP 429 / 5xx. These are retried
-with exponential backoff; a 429/503 Retry-After header is honoured (capped).
-Anything else (4xx such as 400/401) is returned at once for the caller to handle.
+(ChunkedEncodingError / ContentDecodingError), and HTTP 5xx. These are retried with
+exponential backoff; a 503 Retry-After header is honoured (capped).
+Anything else is returned at once for the caller to handle. That includes 429: retrying
+a rate limit quickly only makes it worse, so callers back off for much longer.
 """
 import time
 
@@ -11,7 +12,7 @@ import requests
 
 from . import config
 
-TRANSIENT_STATUS = {429, 500, 502, 503, 504}
+TRANSIENT_STATUS = {500, 502, 503, 504}
 TRANSIENT_ERRORS = (
     requests.ConnectionError,  # refused, reset, DNS failure, remote closed
     requests.Timeout,          # connect or read timeout
@@ -20,12 +21,18 @@ TRANSIENT_ERRORS = (
 )
 
 
-def _retry_after(r: requests.Response) -> float | None:
-    value = r.headers.get("Retry-After") if r is not None else None
+def retry_after_s(r: requests.Response) -> float | None:
+    """The Retry-After header in seconds (uncapped), or None if missing or not a number."""
     try:
-        return max(0.0, min(float(value), config.RETRY_AFTER_MAX_S)) if value is not None else None
-    except (TypeError, ValueError):  # missing, or an HTTP-date we don't parse
+        value = float(r.headers.get("Retry-After"))
+    except (TypeError, ValueError, AttributeError):  # missing, or an HTTP-date we don't parse
         return None
+    return value if value > 0 else None
+
+
+def _retry_after(r: requests.Response) -> float | None:
+    value = retry_after_s(r)
+    return min(value, config.RETRY_AFTER_MAX_S) if value is not None else None
 
 
 def request(method: str, url: str, *, sleep=time.sleep, **kwargs) -> requests.Response:

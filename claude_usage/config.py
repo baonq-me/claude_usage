@@ -32,10 +32,17 @@ DEFAULT_REFRESH_TTL_S = 30 * 86400  # assumed login lifetime when the server giv
 POLL_INTERVAL_S = int(os.environ.get("CLAUDE_USAGE_INTERVAL", "300"))  # console update period
 
 # Network resilience. Short timeouts keep a poor link from stalling the app; transient
-# failures (connection errors, timeouts, broken responses, 429, 5xx) are retried with backoff.
+# failures (connection errors, timeouts, broken responses, 5xx) are retried with backoff.
 CONNECT_TIMEOUT_S = float(os.environ.get("CLAUDE_CONNECT_TIMEOUT", "5"))
 READ_TIMEOUT_S = float(os.environ.get("CLAUDE_READ_TIMEOUT", "15"))
 HTTP_RETRIES = int(os.environ.get("CLAUDE_HTTP_RETRIES", "2"))  # extra attempts after the first
 RETRY_BACKOFF_S = float(os.environ.get("CLAUDE_RETRY_BACKOFF", "0.5"))  # 0.5, 1, 2, ...
 RETRY_AFTER_MAX_S = 30.0  # cap on a server's Retry-After
+# Token requests get a longer read timeout: a refresh reply lost to a timeout may leave the
+# rotated refresh token unusable, which (tokens being memory-only) means a new sign-in.
+TOKEN_READ_TIMEOUT_S = float(os.environ.get("CLAUDE_TOKEN_READ_TIMEOUT", "30"))
+# HTTP 429 from the usage endpoint is not retried. Like Claude Code, don't ask again for
+# Retry-After seconds, or 5 minutes without it, capped at 1 hour.
+RATE_LIMIT_HOLD_S = 300.0
+RATE_LIMIT_HOLD_MAX_S = 3600.0
 CONSOLE_RETRY_MIN_S = float(os.environ.get("CLAUDE_CONSOLE_RETRY", "15"))  # after a failed update: 15, 30, 60, ... up to the interval

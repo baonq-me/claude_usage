@@ -127,13 +127,17 @@ def finish_login(pasted: str) -> dict:
         "client_id": config.CLIENT_ID,
         "redirect_uri": config.REDIRECT_URI,
         "code_verifier": pending["verifier"],
-    }, headers={"anthropic-version": "2023-06-01"})
+    }, headers={"anthropic-version": "2023-06-01"}, timeout=_token_timeout())
     if not r.ok:
         raise AuthError(f"token exchange failed: HTTP {r.status_code} {r.text}")
     tokens = _to_tokens(r.json())
     store.save(store.TOKENS, tokens)
     store.delete(store.PENDING)
     return tokens
+
+
+def _token_timeout() -> tuple[float, float]:
+    return config.CONNECT_TIMEOUT_S, max(config.READ_TIMEOUT_S, config.TOKEN_READ_TIMEOUT_S)
 
 
 def refresh(tokens: dict) -> dict:
@@ -145,7 +149,7 @@ def refresh(tokens: dict) -> dict:
         "refresh_token": tokens["refresh_token"],
         "client_id": config.CLIENT_ID,
         "scope": tokens.get("scope") or config.SCOPES,
-    })
+    }, timeout=_token_timeout())
     if not r.ok:
         raise AuthError(f"refresh failed: HTTP {r.status_code} {r.text}")
     new = _to_tokens(r.json(), old=tokens)
