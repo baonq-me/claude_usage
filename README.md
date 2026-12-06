@@ -90,7 +90,9 @@ python -m claude_usage logout    # delete stored tokens
 
 | Variable | Default | Notes |
 |---|---|---|
-| `CLAUDE_SCOPES` | `user:profile` | Try `user:profile user:sessions:claude_code` if login or usage is rejected |
+| `CLAUDE_SCOPES` | `user:profile` | The only scope needed. Claude Code reads usage only when the token has `user:profile`. Don't add others |
+| `CLAUDE_FULL_SIGN_IN_LINK` | unset | Set to `1` to print the long sign-in link instead of the short one |
+| `CLAUDE_AI_ORIGIN` | `https://claude.ai` | Host of the short sign-in link |
 | `CLAUDE_AUTHORIZE_URL` | `https://claude.com/cai/oauth/authorize` | Login page host Claude Code 2.1.337 uses. Older: `https://claude.ai/oauth/authorize` |
 | `CLAUDE_USAGE_URL` | `https://api.anthropic.com/api/oauth/usage` | Usage endpoint |
 | `CLAUDE_USAGE_INTERVAL` | `300` | Seconds between console updates |
@@ -102,8 +104,19 @@ python -m claude_usage logout    # delete stored tokens
 
 | Step | Request |
 |---|---|
-| Authorize | `{AUTHORIZE_URL}` (PKCE S256, `code=true`) |
+| Authorize (short, default) | `https://claude.ai/oauth/authorize?<P><code_challenge>`. See below |
+| Authorize (long) | `{AUTHORIZE_URL}?code=true&response_type=code&client_id=…&redirect_uri=…&scope=…&code_challenge=…&code_challenge_method=S256&state=…` |
 | Token | `POST {TOKEN_URL}`. Code exchange and refresh both send JSON (refresh also restates `scope`), as Claude Code does |
 | Usage | `GET https://api.anthropic.com/api/oauth/usage` with `Authorization: Bearer …` and `anthropic-beta: oauth-2025-04-20` |
 
 The usage response has `five_hour` and `seven_day` objects. Each holds `utilization` (a percentage from 0 to 100) and `resets_at`. Either object can be `null`.
+
+### Short sign-in link
+
+This is the format Claude Code 2.1.337 uses, e.g. `https://claude.ai/oauth/authorize?Eok6Y67kkM6eaRc7ReOlJX2FEAoBopsbnc_EiNxiBVgg`.
+
+- `P` is a number written in base64url digits, most significant first. Bit 0 is the client index (0 = the Claude Code client). A scope at position `i` in the list below sets bit `i + 1`: `org:create_api_key`, `user:profile`, `user:inference`, `user:sessions:claude_code`, `user:mcp_servers`, `user:file_upload`, `user:plugins`, `user:projects:read`, `user:projects:write`, `user:privacy_consents:write`, `org:desktop_config`. `user:profile` alone gives `P = E`.
+- Next comes the 43-character `code_challenge`. A scope that isn't in the list is added as `&scope=…`.
+- The server fills in `code=true`, `response_type=code`, the manual redirect and `S256`. `state` is not sent, so the state shown on the callback page isn't compared with ours. PKCE still ties the code to this login, and the token exchange sends our saved state, as Claude Code does.
+- The tool falls back to the long link when the authorize URL or redirect is overridden, or when `CLAUDE_FULL_SIGN_IN_LINK=1` is set.
+

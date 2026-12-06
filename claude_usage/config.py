@@ -9,7 +9,19 @@ TOKEN_URL = os.environ.get("CLAUDE_TOKEN_URL", "https://platform.claude.com/v1/o
 REDIRECT_URI = os.environ.get("CLAUDE_REDIRECT_URI", "https://platform.claude.com/oauth/code/callback")
 USAGE_URL = os.environ.get("CLAUDE_USAGE_URL", "https://api.anthropic.com/api/oauth/usage")
 
-# Usage-only: no user:inference, so the token cannot call the model.
+# Short sign-in link (Claude Code 2.1.337): {CLAUDE_AI_ORIGIN}/oauth/authorize?<scope bits><code_challenge>.
+# The server fills in the fixed params. Set CLAUDE_FULL_SIGN_IN_LINK=1 to print the long link instead.
+CLAUDE_AI_ORIGIN = os.environ.get("CLAUDE_AI_ORIGIN", "https://claude.ai")
+FULL_SIGN_IN_LINK = os.environ.get("CLAUDE_FULL_SIGN_IN_LINK", "") not in ("", "0", "false")
+# Bit positions are fixed by the server: scope at index i sets bit (i + 1); bit 0 is the client index.
+COMPACT_SCOPES = [
+    "org:create_api_key", "user:profile", "user:inference", "user:sessions:claude_code",
+    "user:mcp_servers", "user:file_upload", "user:plugins", "user:projects:read",
+    "user:projects:write", "user:privacy_consents:write", "org:desktop_config",
+]
+
+# Usage-only. user:profile is the one scope the usage endpoint needs (Claude Code reads usage only
+# when the token has it). No user:inference, so the token cannot call the model.
 SCOPES = os.environ.get("CLAUDE_SCOPES", "user:profile")
 
 DATA_DIR = Path(os.environ.get("CLAUDE_USAGE_DIR", Path(__file__).resolve().parent.parent / ".tokens"))

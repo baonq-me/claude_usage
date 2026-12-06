@@ -1,6 +1,7 @@
 """PKCE OAuth flow: build login URL -> user pastes CODE#STATE -> exchange -> refresh."""
 import base64
 import hashlib
+import re
 import secrets
 import time
 import urllib.parse
@@ -18,12 +19,12 @@ def _b64url(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
 
-def start_login() -> str:
-    """Create PKCE verifier + state, persist them, return the URL the user must open."""
-    verifier = _b64url(secrets.token_bytes(32))
-    challenge = _b64url(hashlib.sha256(verifier.encode()).digest())
-    state = secrets.token_hex(16)
-    store.save(config.PENDING_FILE, {"verifier": verifier, "state": state, "created": time.time()})
+_B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+_DEFAULT_REDIRECT = "https://platform.claude.com/oauth/code/callback"
+_DEFAULT_AUTH_URL = "https://claude.com/cai/oauth/authorize"
+
+
+def _full_url(challenge: str, state: str) -> str:
     return config.AUTH_URL + "?" + urllib.parse.urlencode({
         "code": "true",  # callback page displays CODE#STATE for copy/paste
         "response_type": "code",
@@ -34,6 +35,44 @@ def start_login() -> str:
         "code_challenge_method": "S256",
         "state": state,
     })
+
+
+def compact_url(challenge: str) -> str | None:
+    """Short link as Claude Code builds it, or None when the params can't be compacted.
+
+    The server assumes code=true, response_type=code, the manual redirect and S256,
+    so only the client index + scope bitmask and the challenge are sent. State is
+    not part of the short link.
+    """
+    if (config.FULL_SIGN_IN_LINK or config.AUTH_URL != _DEFAULT_AUTH_URL
+            or config.REDIRECT_URI != _DEFAULT_REDIRECT
+            or not re.fullmatch(r"[\w-]{43}", challenge)):
+        return None
+    n, extra = 0, []  # client index 0 = the Claude Code client
+    for scope in config.SCOPES.split():
+        if scope in config.COMPACT_SCOPES:
+            n |= 2 << config.COMPACT_SCOPES.index(scope)
+        else:
+            extra.append(scope)
+    head = ""
+    while True:
+        head = _B64URL[n % 64] + head
+        n >>= 6
+        if n == 0:
+            break
+    tail = "&" + urllib.parse.urlencode({"scope": " ".join(extra)}) if extra else ""
+    return f"{config.CLAUDE_AI_ORIGIN}/oauth/authorize?{head}{challenge}{tail}"
+
+
+def start_login() -> str:
+    """Create PKCE verifier + state, persist them, return the URL the user must open."""
+    verifier = _b64url(secrets.token_bytes(32))
+    challenge = _b64url(hashlib.sha256(verifier.encode()).digest())
+    state = _b64url(secrets.token_bytes(32))
+    short = compact_url(challenge)
+    store.save(config.PENDING_FILE, {"verifier": verifier, "state": state,
+                                     "short_link": short is not None, "created": time.time()})
+    return short or _full_url(challenge, state)
 
 
 def _to_tokens(t: dict, old_refresh: str | None = None) -> dict:
@@ -55,12 +94,14 @@ def finish_login(pasted: str) -> dict:
     code, _, state = pasted.strip().partition("#")
     if not code:
         raise AuthError("empty code")
-    if state and state != pending["state"]:
+    # The short link carries no state, so the page's state can't be checked against
+    # ours; PKCE still binds the code to this login. Like Claude Code, always send our state.
+    if state and not pending.get("short_link") and state != pending["state"]:
         raise AuthError("state mismatch: code is from a different login attempt")
     r = requests.post(config.TOKEN_URL, json={
         "grant_type": "authorization_code",
         "code": code,
-        "state": state or pending["state"],
+        "state": pending["state"],
         "client_id": config.CLIENT_ID,
         "redirect_uri": config.REDIRECT_URI,
         "code_verifier": pending["verifier"],
