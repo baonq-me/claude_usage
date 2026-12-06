@@ -6,7 +6,9 @@ A small command-line tool that shows how much of your Claude subscription limit 
 
 - Claude plans limit use per 5-hour and per 7-day window. Hitting a limit mid-task is annoying, and the numbers are buried in the app.
 - This tool shows them live in a terminal. It demonstrates how usage can be read, as groundwork for a small desk display.
-- It asks for read-only access to your profile (`user:profile`) and never for model access, so its token can read usage but cannot run prompts.
+- It is read-only and leaves nothing behind:
+  - It asks only for `user:profile`, never `user:inference`, so its token can read usage but cannot run prompts.
+  - Tokens stay in memory and are never written to disk. Every run starts with a new sign-in.
 
 > ⚠️ Unofficial. It reuses Claude Code's public sign-in client and an undocumented usage endpoint. Use it only to read your own usage.
 
@@ -24,8 +26,9 @@ pip install -r requirements.txt
 python -m claude_usage
 ```
 
-1. Open the printed link, sign in, and paste the code the page shows at the `Code:` prompt.
-2. The live console opens:
+1. Open the short sign-in link it prints (`https://claude.ai/oauth/authorize?E…`) and sign in.
+2. Paste the code the page shows at the `Code:` prompt. A wrong code can be retried twice.
+3. The live console opens:
 
    ```
    Claude usage
@@ -41,16 +44,28 @@ python -m claude_usage
      [r] update now   [q] quit
    ```
 
-   It updates every 5 minutes. Press `r` to update now and `q` to quit.
+   - It updates every 5 minutes. Press `r` to update now and `q` to quit.
+   - "login again by" shows when the sign-in expires. After that, restart the program.
 
-- `--once` prints usage once and exits. Add `--raw` to get the full JSON.
-- `--interval N` sets the seconds between console updates.
-- **Nothing is saved to disk.** Tokens stay in memory, so every run starts with a new sign-in. This is a demonstration of how usage can be read, not a long-running service.
+| Option | What it does |
+|---|---|
+| `--once` | Print usage once and exit |
+| `--once --raw` | Print the full JSON response |
+| `--interval N` | Seconds between console updates (default 300) |
+
+Without a terminal, it reads the code from stdin and prints one line per update.
+
+## Develop
+
+```bash
+pip install -r requirements-dev.txt
+pytest   # 106 tests, about 4 s, no network
+```
 
 ## Docs
 
-- [Console](docs/console.md): what the screen shows, keys, running without a terminal
-- [Sign-in and tokens](docs/oauth.md): the sign-in flow, short link format, scope, in-memory tokens, when you must log in again
+- [Console](docs/console.md): what the screen shows, keys, output without a terminal
+- [Sign-in and tokens](docs/oauth.md): the sign-in flow, why the client ID is fixed, scope, short link format, in-memory tokens, when you must log in again
 - [Configuration](docs/configuration.md): environment variables
-- [Tests](tests/)
-- [Changelog](changelog/)
+- [Tests](tests/README.md): what is covered and how
+- [Changelog](changelog/): one file per day
