@@ -10,7 +10,16 @@
 | `resets …` | When the window resets, in local time, with a countdown |
 | `login again by …` | When the refresh token expires. After that, restart the program to sign in again. See [oauth.md](oauth.md#when-you-must-log-in-again). Red when less than 3 days are left |
 | `updated … · next update in …` | Time of the last successful update and a countdown to the next one |
+| `retrying in … (N failed in a row)` | Shown instead of `next update in` after failed updates |
 | `error: …` | The last update failed. The previous numbers stay on screen |
+
+## Bad networks
+
+- **Each request** has a short timeout: 5 s to connect and 15 s to read. Transient failures are retried twice with backoff: a refused or reset connection, a timeout, a reply cut off mid-way, 429 and 5xx. A server's `Retry-After` is honoured.
+- **When an update still fails**, the previous numbers stay on screen and the console tries again sooner than usual: after 15 s, then 30 s, 60 s, and so on up to the update interval. One success brings the normal schedule back.
+- **Updates run in a background thread**, so the countdown keeps ticking and `q` quits at once even while a request is stuck.
+- **If the refresh reply is lost** after the server has already rotated the refresh token, the old token stops working. The console shows `refresh failed … invalid_grant`, and you need to restart and sign in again. No client can avoid this.
+- The settings are in [configuration.md](configuration.md).
 
 ## Keys
 

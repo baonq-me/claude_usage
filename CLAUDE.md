@@ -5,6 +5,7 @@
 - Package: `claude_usage/`
   - `config.py`: constants and environment variable overrides
   - `oauth.py`: login URL, code exchange, token refresh
+  - `net.py`: HTTP with timeouts and retry/backoff on transient network failures
   - `usage.py`: fetches and summarizes usage
   - `store.py`: in-memory secret store (never writes to disk)
   - `console.py`: live usage view (default command), shows when login is needed again
@@ -14,7 +15,8 @@
 - Use Python with the venv in `.venv` (`source .venv/bin/activate`). Add dependencies to `requirements.txt`.
 - Scope is usage-only. Never add the `user:inference` scope, and never call model or inference endpoints.
 - Secrets (tokens, PKCE verifier) live in memory only. Never write them to disk, files, caches or logs. This project is a demonstration of reading usage.
-- Tests never touch the network. Use mocks or the fake local server in `tests/`.
+- Tests never touch the network. Use mocks, the fake local server, or `tests/fault_proxy.py` for bad-network cases.
+- All HTTP goes through `net.py`, never `requests` directly, so timeouts and retries apply everywhere.
 - Refresh tokens can rotate, so replace the stored record right after every refresh.
 - The endpoints are unofficial. Keep hosts and scopes overridable through environment variables, not hard-coded at call sites.
 - Commit messages must not mention Claude.

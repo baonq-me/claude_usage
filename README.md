@@ -46,6 +46,7 @@ python -m claude_usage
 
    - It updates every 5 minutes. Press `r` to update now and `q` to quit.
    - "login again by" shows when the sign-in expires. After that, restart the program.
+   - On a bad network it keeps the last numbers on screen and retries by itself, and keys keep working.
 
 | Option | What it does |
 |---|---|
@@ -59,7 +60,7 @@ Without a terminal, it reads the code from stdin and prints one line per update.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest   # 106 tests, about 4 s, no network
+pytest   # 215 tests, about 12 s, no internet (bad networks are simulated locally)
 ```
 
 ## Docs

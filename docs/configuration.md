@@ -12,6 +12,11 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | `CLAUDE_REDIRECT_URI` | `https://platform.claude.com/oauth/code/callback` | Must match the token host. Overriding it turns off the short link |
 | `CLAUDE_USAGE_URL` | `https://api.anthropic.com/api/oauth/usage` | Usage endpoint |
 | `CLAUDE_USAGE_INTERVAL` | `300` | Seconds between console updates |
+| `CLAUDE_CONNECT_TIMEOUT` | `5` | Seconds to wait for a connection |
+| `CLAUDE_READ_TIMEOUT` | `15` | Seconds to wait for data from the server |
+| `CLAUDE_HTTP_RETRIES` | `2` | Extra attempts after a transient failure: refused, reset, timeout, cut-off reply, 429 or 5xx. `0` turns retries off |
+| `CLAUDE_RETRY_BACKOFF` | `0.5` | Wait before the first retry, doubling after that (0.5, 1, 2…). A server's `Retry-After` is used instead when present, capped at 30 s |
+| `CLAUDE_CONSOLE_RETRY` | `15` | After a failed console update, wait this long before trying again, doubling up to the update interval |
 | `NO_COLOR` | unset | Any value turns console colours off |
 
 There is no setting for where tokens are stored, because they are never stored. They live in memory only.
