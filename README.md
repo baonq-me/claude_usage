@@ -5,7 +5,7 @@ A small command-line tool that shows how much of your Claude subscription limit 
 ## Why
 
 - Claude plans limit use per 5-hour and per 7-day window. Hitting a limit mid-task is annoying, and the numbers are buried in the app.
-- This tool shows them live in a terminal and is meant to drive a small desk display.
+- This tool shows them live in a terminal. It demonstrates how usage can be read, as groundwork for a small desk display.
 - It asks for read-only access to your profile (`user:profile`) and never for model access, so its token can read usage but cannot run prompts.
 
 > ⚠️ Unofficial. It reuses Claude Code's public sign-in client and an undocumented usage endpoint. Use it only to read your own usage.
@@ -20,19 +20,12 @@ pip install -r requirements.txt
 
 ## Use
 
-1. Sign in once:
+```bash
+python -m claude_usage
+```
 
-   ```bash
-   python -m claude_usage login
-   ```
-
-   Open the printed link, sign in, copy the code the page shows and paste it at the prompt. The live console opens afterwards.
-
-2. Later, open the console any time:
-
-   ```bash
-   python -m claude_usage
-   ```
+1. Open the printed link, sign in, and paste the code the page shows at the `Code:` prompt.
+2. The live console opens:
 
    ```
    Claude usage
@@ -48,20 +41,16 @@ pip install -r requirements.txt
      [r] update now   [q] quit
    ```
 
-   It updates every 5 minutes. Press `r` to update now and `q` to quit. The "login again by" line says when you must run `login` again.
+   It updates every 5 minutes. Press `r` to update now and `q` to quit.
 
-Other commands:
-
-| Command | What it does |
-|---|---|
-| `usage` / `usage --raw` | Print usage once, as a summary or as raw JSON |
-| `login-url`, then `exchange 'CODE#STATE'` | Sign in in two steps, e.g. when the code is typed in later |
-| `refresh` | Renew the access token now |
-| `logout` | Delete the saved tokens |
+- `--once` prints usage once and exits. Add `--raw` to get the full JSON.
+- `--interval N` sets the seconds between console updates.
+- **Nothing is saved to disk.** Tokens stay in memory, so every run starts with a new sign-in. This is a demonstration of how usage can be read, not a long-running service.
 
 ## Docs
 
 - [Console](docs/console.md): what the screen shows, keys, running without a terminal
-- [Sign-in and tokens](docs/oauth.md): the sign-in flow, short link format, scope, token storage, when you must log in again
+- [Sign-in and tokens](docs/oauth.md): the sign-in flow, short link format, scope, in-memory tokens, when you must log in again
 - [Configuration](docs/configuration.md): environment variables
+- [Tests](tests/)
 - [Changelog](changelog/)

@@ -6,24 +6,26 @@
   - `config.py`: constants and environment variable overrides
   - `oauth.py`: login URL, code exchange, token refresh
   - `usage.py`: fetches and summarizes usage
-  - `store.py`: JSON token store with 0600 permissions
+  - `store.py`: in-memory secret store (never writes to disk)
   - `console.py`: live usage view (default command), shows when login is needed again
-  - `__main__.py`: the CLI
+  - `__main__.py`: the CLI (sign in, then console or `--once`)
 
 ## Rules
 - Use Python with the venv in `.venv` (`source .venv/bin/activate`). Add dependencies to `requirements.txt`.
 - Scope is usage-only. Never add the `user:inference` scope, and never call model or inference endpoints.
-- Never commit tokens. `.tokens/` is git-ignored. Don't print access or refresh tokens in logs.
-- Refresh tokens can rotate, so save new tokens right after every refresh.
+- Secrets (tokens, PKCE verifier) live in memory only. Never write them to disk, files, caches or logs. This project is a demonstration of reading usage.
+- Tests never touch the network. Use mocks or the fake local server in `tests/`.
+- Refresh tokens can rotate, so replace the stored record right after every refresh.
 - The endpoints are unofficial. Keep hosts and scopes overridable through environment variables, not hard-coded at call sites.
 - Commit messages must not mention Claude.
-- Documentation goes in `docs/` as Markdown. Keep `README.md` short: what this is, why it exists, how to use it.
+- Every folder has a `README.md`. Documentation goes in `docs/` as Markdown. Keep `README.md` short: what this is, why it exists, how to use it.
 - Changelog: one file per day in `changelog/YYYY-MM-DD.md`. Add each change under that day's Added/Changed/Fixed sections.
 - Commit as `baonq-me <quocbao747@gmail.com>`. Message format: `module: what changed`.
 
 ## Run
 ```bash
 source .venv/bin/activate
-python -m claude_usage login     # one-time
-python -m claude_usage usage
+python -m claude_usage            # sign in, then live console
+python -m claude_usage --once     # sign in, print once
+pip install -r requirements-dev.txt && pytest   # tests
 ```

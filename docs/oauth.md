@@ -4,9 +4,17 @@ The tool signs in with OAuth 2.0 + PKCE, using Claude Code's public client (`9d1
 
 ## Flow
 
-1. `login` / `login-url` creates a PKCE verifier and a state, saves them to `pending.json`, and prints a sign-in link.
+1. On start, the tool creates a random PKCE verifier and a random state, keeps them in memory, and prints a sign-in link.
 2. You sign in. The callback page (`https://platform.claude.com/oauth/code/callback`) shows `CODE#STATE`.
-3. `login` / `exchange` sends the code to the token endpoint and saves the tokens to `tokens.json`.
+3. You paste it at the `Code:` prompt. The tool sends the code to the token endpoint and keeps the tokens in memory. A rejected code can be retried twice.
+
+## Client ID
+
+The client ID is fixed. It is Claude Code's public client, and it is not a secret.
+
+- The server accepts only registered clients. A random ID gets `Client with id … not found`, checked on 2026-12-06.
+- The short link also needs it, because the server reads the client from bit 0 of `P` (below).
+- The values that change on every sign-in are the PKCE verifier and challenge, and the state.
 
 ## Scope
 
@@ -47,19 +55,19 @@ The tool falls back to the long link when `CLAUDE_FULL_SIGN_IN_LINK=1` is set or
 
 The usage response has `five_hour` and `seven_day` objects, each with `utilization` (0–100) and `resets_at`. Either can be `null`.
 
-## Token storage
+## Tokens: memory only
 
-- `tokens.json` and `pending.json` live in `.tokens/` (or `CLAUDE_USAGE_DIR`). Files are mode 0600 and the folder is 0700. The folder is git-ignored.
-- Writes are atomic: a temp file is written, then renamed.
+- Tokens and the pending PKCE verifier are kept in memory (`claude_usage/store.py`). Nothing is written to disk. When the process exits they are gone, and the next run signs in again.
+- This is on purpose: the project is a demonstration of reading usage, so it holds no long-lived secrets.
 - The access token is refreshed 5 minutes before it expires. If a request gets a 401, the tool refreshes once and retries.
-- The refresh token can rotate, so the new tokens are saved right after every refresh.
+- The refresh token can rotate, so the in-memory record is replaced right after every refresh.
+- Tests check that no file is written during sign-in, refresh or fetch.
 
-Fields in `tokens.json`: `access_token`, `refresh_token`, `expires_at`, `scope`, `logged_in_at`, `relogin_at`, `relogin_estimated`.
+Fields in the token record: `access_token`, `refresh_token`, `expires_at`, `scope`, `logged_in_at`, `relogin_at`, `relogin_estimated`.
 
 ## When you must log in again
 
-`relogin_at` is when the refresh token expires. After that, `login` must run again. It follows Claude Code's rules:
+`relogin_at` is when the refresh token expires. The tool cannot keep going past it without a new sign-in, so you must restart the program. It follows Claude Code's rules:
 
 - **At sign-in:** now + `refresh_token_expires_in` from the token response. If the server doesn't send it, the tool assumes 30 days and sets `relogin_estimated: true`.
 - **On refresh:** the earlier of the stored value and now + `refresh_token_expires_in`. Refreshing never moves the date later.
-- **Tokens saved before 2026-12-06** have no `relogin_at`, so the console shows "unknown" until the next `login`.

@@ -12,5 +12,6 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | `CLAUDE_REDIRECT_URI` | `https://platform.claude.com/oauth/code/callback` | Must match the token host. Overriding it turns off the short link |
 | `CLAUDE_USAGE_URL` | `https://api.anthropic.com/api/oauth/usage` | Usage endpoint |
 | `CLAUDE_USAGE_INTERVAL` | `300` | Seconds between console updates |
-| `CLAUDE_USAGE_DIR` | `./.tokens` | Where `tokens.json` and `pending.json` are stored |
 | `NO_COLOR` | unset | Any value turns console colours off |
+
+There is no setting for where tokens are stored, because they are never stored. They live in memory only.
