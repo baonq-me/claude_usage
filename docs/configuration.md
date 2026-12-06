@@ -14,9 +14,12 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | `CLAUDE_USAGE_INTERVAL` | `300` | Seconds between console updates |
 | `CLAUDE_CONNECT_TIMEOUT` | `5` | Seconds to wait for a connection |
 | `CLAUDE_READ_TIMEOUT` | `15` | Seconds to wait for data from the server |
-| `CLAUDE_HTTP_RETRIES` | `2` | Extra attempts after a transient failure: refused, reset, timeout, cut-off reply, 429 or 5xx. `0` turns retries off |
+| `CLAUDE_HTTP_RETRIES` | `2` | Extra attempts after a transient failure: refused, reset, timeout, cut-off reply or 5xx. `0` turns retries off. 429 is never retried (see below) |
 | `CLAUDE_RETRY_BACKOFF` | `0.5` | Wait before the first retry, doubling after that (0.5, 1, 2…). A server's `Retry-After` is used instead when present, capped at 30 s |
+| `CLAUDE_TOKEN_READ_TIMEOUT` | `30` | Read timeout for sign-in and refresh requests. It is longer because a lost refresh reply forces a new sign-in |
 | `CLAUDE_CONSOLE_RETRY` | `15` | After a failed console update, wait this long before trying again, doubling up to the update interval |
 | `NO_COLOR` | unset | Any value turns console colours off |
 
 There is no setting for where tokens are stored, because they are never stored. They live in memory only.
+
+Rate limit (HTTP 429) from the usage endpoint is not retried. Like Claude Code, the tool doesn't ask again for the server's `Retry-After` seconds, or for 5 minutes if there is none, capped at 1 hour.
