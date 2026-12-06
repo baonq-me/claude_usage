@@ -6,9 +6,7 @@ import secrets
 import time
 import urllib.parse
 
-import requests
-
-from . import config, store
+from . import config, net, store
 
 
 class AuthError(RuntimeError):
@@ -122,14 +120,14 @@ def finish_login(pasted: str) -> dict:
     # ours; PKCE still binds the code to this login. Like Claude Code, always send our state.
     if state and not pending.get("short_link") and state != pending["state"]:
         raise AuthError("state mismatch: code is from a different login attempt")
-    r = requests.post(config.TOKEN_URL, json={
+    r = net.post(config.TOKEN_URL, json={
         "grant_type": "authorization_code",
         "code": code,
         "state": pending["state"],
         "client_id": config.CLIENT_ID,
         "redirect_uri": config.REDIRECT_URI,
         "code_verifier": pending["verifier"],
-    }, headers={"anthropic-version": "2023-06-01"}, timeout=30)
+    }, headers={"anthropic-version": "2023-06-01"})
     if not r.ok:
         raise AuthError(f"token exchange failed: HTTP {r.status_code} {r.text}")
     tokens = _to_tokens(r.json())
@@ -142,12 +140,12 @@ def refresh(tokens: dict) -> dict:
     if not tokens.get("refresh_token"):
         raise AuthError("no refresh_token; restart to log in again")
     # Same shape as Claude Code: JSON body that restates the granted scope.
-    r = requests.post(config.TOKEN_URL, json={
+    r = net.post(config.TOKEN_URL, json={
         "grant_type": "refresh_token",
         "refresh_token": tokens["refresh_token"],
         "client_id": config.CLIENT_ID,
         "scope": tokens.get("scope") or config.SCOPES,
-    }, timeout=30)
+    })
     if not r.ok:
         raise AuthError(f"refresh failed: HTTP {r.status_code} {r.text}")
     new = _to_tokens(r.json(), old=tokens)
