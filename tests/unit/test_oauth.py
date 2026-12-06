@@ -11,7 +11,7 @@ import pytest
 
 from claude_usage import config, oauth, store, net
 
-from .conftest import fake_response, token_body
+from ..support.mocks import fake_response, token_body
 
 B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 CHALLENGE = "a" * 20 + "-_" + "B" * 21  # 43 chars of [\w-]
@@ -356,5 +356,5 @@ def test_inference_scope_is_refused(tmp_path):
     import os, subprocess, sys
     env = {**os.environ, "CLAUDE_SCOPES": "user:profile user:inference"}
     p = subprocess.run([sys.executable, "-c", "import claude_usage.config"], env=env,
-                       cwd=Path(__file__).resolve().parent.parent, capture_output=True, text=True)
+                       cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True)
     assert p.returncode != 0 and "user:inference" in p.stderr

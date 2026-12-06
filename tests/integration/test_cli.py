@@ -8,9 +8,9 @@ import urllib.parse
 
 import pytest
 
-from .fake_server import FakeServer, s256
+from ..support.fake_server import FakeServer, s256
 
-REPO = pathlib.Path(__file__).resolve().parent.parent
+REPO = pathlib.Path(__file__).resolve().parents[2]
 SKIP_DIRS = {".git", ".venv", ".pytest_cache", "__pycache__"}
 
 

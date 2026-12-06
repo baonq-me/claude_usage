@@ -134,3 +134,35 @@ def test_worker_returns_fetch_result():
     w = console._Worker(lambda: OK)
     w._thread.join(2)
     assert w.result == OK
+
+
+def test_rate_limit_waits_exactly_the_hold_no_fast_retry():
+    clock = Clock()
+    p = console.Poller(300, fetch=scripted(OK, (None, "rate limited", 900.0), OK), clock=clock)
+    p.poll()
+    clock.t = p.next_at
+    p.poll()
+    assert p.next_at - clock.t == 900 and p.held_until == p.next_at
+    assert p.summary == DATA and p.error == "rate limited"
+    clock.t += 899
+    assert not p.due()
+    clock.t += 1
+    p.poll()
+    assert p.held_until is None and p.error is None and p.next_at - clock.t == 300
+
+
+def test_update_now_respects_rate_limit_hold():
+    clock = Clock()
+    p = console.Poller(300, fetch=scripted((None, "rate limited", 600.0)), clock=clock)
+    p.poll()
+    p.update_now()
+    assert not p.due()  # r does nothing during the hold
+    clock.t = p.held_until
+    p.update_now()
+    assert p.due()
+
+
+def test_render_shows_rate_limit_status():
+    lines = console.render(DATA, "rate limited", 1000.0, 1600.0, False, console._Style(False), None,
+                           failures=1, held=True)
+    assert any("rate limited, next try in" in line for line in lines)

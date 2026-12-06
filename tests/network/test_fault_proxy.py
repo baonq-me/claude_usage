@@ -7,8 +7,8 @@ import urllib.parse
 import pytest
 import requests
 
-from .fake_server import FakeServer
-from .fault_proxy import FaultProxy
+from ..support.fake_server import FakeServer
+from ..support.fault_proxy import FaultProxy
 
 T = (0.5, 0.5)
 USAGE = "/api/oauth/usage"

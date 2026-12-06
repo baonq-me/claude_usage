@@ -20,10 +20,10 @@ import requests
 
 from claude_usage import config, console, oauth, store, usage
 
-from .fake_server import FakeServer
-from .fault_proxy import FaultProxy
+from ..support.fake_server import FakeServer
+from ..support.fault_proxy import FaultProxy
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parents[2]
 TIMEOUT = 0.4  # connect and read timeout used in these tests
 
 
@@ -48,6 +48,7 @@ def net_config(monkeypatch, proxy):
     monkeypatch.setattr(config, "USAGE_URL", proxy.base + "/api/oauth/usage")
     monkeypatch.setattr(config, "CONNECT_TIMEOUT_S", TIMEOUT)
     monkeypatch.setattr(config, "READ_TIMEOUT_S", TIMEOUT)
+    monkeypatch.setattr(config, "TOKEN_READ_TIMEOUT_S", TIMEOUT)
     monkeypatch.setattr(config, "HTTP_RETRIES", 2)
     monkeypatch.setattr(config, "FULL_SIGN_IN_LINK", False)
     monkeypatch.setattr(config, "SCOPES", "user:profile")
@@ -201,7 +202,7 @@ def test_mixed_bad_network(signed_in, proxy):
 
 # --- overloaded server ------------------------------------------------------------------
 
-@pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
 def test_overloaded_server_is_retried(signed_in, server, status):
     server.usage_faults = [(status, {})]
     assert usage.fetch_raw()["five_hour"]["utilization"] == 23.0
@@ -210,7 +211,7 @@ def test_overloaded_server_is_retried(signed_in, server, status):
 
 def test_retry_after_is_honoured(signed_in, server, monkeypatch):
     monkeypatch.setattr(config, "RETRY_AFTER_MAX_S", 1.0)
-    server.usage_faults = [(429, {"Retry-After": "0.3"})]
+    server.usage_faults = [(503, {"Retry-After": "0.3"})]
     t = time.monotonic()
     usage.fetch_raw()
     assert time.monotonic() - t >= 0.3
@@ -221,6 +222,30 @@ def test_overload_that_does_not_clear_is_an_error(signed_in, server):
     with pytest.raises(oauth.AuthError, match="HTTP 503"):
         usage.fetch_raw()
     assert len(usage_calls(server)) == 3
+
+
+def test_rate_limit_is_not_hammered(signed_in, server, monkeypatch):
+    """429 with Retry-After 600: one request, then the console holds off for 10 minutes."""
+    server.usage_faults = [(429, {"Retry-After": "600"})] * 5
+    now = [1000.0]
+    poller = console.Poller(300, clock=lambda: now[0])
+    poller.poll()
+    assert len(usage_calls(server)) == 1  # no in-request retry
+    assert poller.held_until == 1600.0 and "429" in poller.error
+    for t in (1015, 1100, 1599):  # nothing is due during the hold, even after a keypress
+        now[0] = t
+        poller.update_now()
+        assert not poller.due()
+    server.usage_faults.clear()
+    now[0] = 1600.0
+    poller.poll()
+    assert poller.error is None and len(usage_calls(server)) == 2
+
+
+def test_rate_limit_without_retry_after_holds_five_minutes(signed_in, server):
+    server.usage_faults = [(429, {})]
+    data, error, hold = console._fetch()
+    assert data is None and hold == 300.0 and len(usage_calls(server)) == 1
 
 
 # --- DNS ----------------------------------------------------------------------------------
@@ -310,7 +335,8 @@ def test_sign_in_with_server_down_is_a_clean_error(net_config, proxy):
 def _env(**extra):
     env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
     env.update({"NO_PROXY": "127.0.0.1,localhost", "CLAUDE_CONNECT_TIMEOUT": str(TIMEOUT),
-                "CLAUDE_READ_TIMEOUT": str(TIMEOUT), "CLAUDE_RETRY_BACKOFF": "0.01", **extra})
+                "CLAUDE_READ_TIMEOUT": str(TIMEOUT), "CLAUDE_TOKEN_READ_TIMEOUT": str(TIMEOUT),
+                "CLAUDE_RETRY_BACKOFF": "0.01", **extra})
     for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
         env.pop(k, None)
     return env
@@ -368,3 +394,43 @@ def test_console_stays_responsive_while_request_hangs(tmp_path):
         if proc.poll() is None:
             proc.kill()
         os.close(master)
+
+
+def _read_until(proc, buf: list[bytes], needle: bytes, timeout: float = 8.0) -> bytes:
+    """Read the child's stdout until a line containing needle appears; return that line."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        lines = b"".join(buf).split(b"\n")
+        for i, line in enumerate(lines[:-1]):
+            if needle in line:
+                buf[:] = [b"\n".join(lines[i + 1:])]
+                return line
+        if select.select([proc.stdout], [], [], 0.1)[0]:
+            chunk = os.read(proc.stdout.fileno(), 65536)
+            if not chunk:
+                break
+            buf.append(chunk)
+    raise AssertionError(f"no line with {needle!r} in time; got {b''.join(buf)[-500:]!r}")
+
+
+def test_running_loop_survives_outage_and_reconnects(server, proxy, tmp_path):
+    """The shipped update loop (no-terminal mode) as a real process: ok, link down, link back."""
+    env = _env(CLAUDE_TOKEN_URL=server.token_url, CLAUDE_USAGE_URL=proxy.base + "/api/oauth/usage",
+               CLAUDE_CONSOLE_RETRY="0.2", PYTHONPATH=str(REPO))
+    proc = subprocess.Popen([sys.executable, "-m", "claude_usage", "--interval", "1"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=tmp_path, env=env)
+    try:
+        proc.stdin.write(b"code-ok#x\n")
+        proc.stdin.close()
+        buf: list[bytes] = []
+        assert b"23.0% used" in _read_until(proc, buf, b"5-hour")
+        proxy.down()
+        line = _read_until(proc, buf, b"error:")
+        assert b"retrying in" in line and b"Traceback" not in line
+        proxy.up()
+        assert b"23.0% used" in _read_until(proc, buf, b"5-hour")
+        assert proc.poll() is None  # still running
+    finally:
+        proc.kill()
+        proc.wait(5)
+    assert list(tmp_path.iterdir()) == []

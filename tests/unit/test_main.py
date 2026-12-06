@@ -6,7 +6,7 @@ import pytest
 from claude_usage import __main__ as cli
 from claude_usage import oauth, store, net
 
-from .conftest import fake_response, token_body
+from ..support.mocks import fake_response, token_body
 
 
 def _io(answers):

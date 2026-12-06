@@ -6,7 +6,7 @@ import requests
 
 from claude_usage import config, net
 
-from .conftest import fake_response
+from ..support.mocks import fake_response
 
 
 @pytest.fixture
@@ -66,20 +66,20 @@ def test_no_retries_when_disabled(monkeypatch, sleeps):
     assert sleeps == []
 
 
-@pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
 def test_transient_status_retried(monkeypatch, sleeps, status):
     r, fn = _call(monkeypatch, sleeps, [with_headers(fake_response(status)), fake_response(200)])
     assert r.status_code == 200 and fn.call_count == 2
 
 
-@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize("status", [500, 503])
 def test_transient_status_returned_after_last_attempt(monkeypatch, sleeps, status):
     monkeypatch.setattr(config, "HTTP_RETRIES", 1)
     r, fn = _call(monkeypatch, sleeps, [with_headers(fake_response(status)) for _ in range(3)])
     assert r.status_code == status and fn.call_count == 2  # caller turns it into an error
 
 
-@pytest.mark.parametrize("status", [200, 400, 401, 403, 404])
+@pytest.mark.parametrize("status", [200, 400, 401, 403, 404, 429])
 def test_non_transient_status_not_retried(monkeypatch, sleeps, status):
     r, fn = _call(monkeypatch, sleeps, [fake_response(status), fake_response(200)])
     assert r.status_code == status and fn.call_count == 1 and sleeps == []
@@ -87,7 +87,7 @@ def test_non_transient_status_not_retried(monkeypatch, sleeps, status):
 
 def test_retry_after_honoured_and_capped(monkeypatch, sleeps):
     monkeypatch.setattr(config, "RETRY_AFTER_MAX_S", 30.0)
-    _call(monkeypatch, sleeps, [with_headers(fake_response(429), **{"Retry-After": "7"}),
+    _call(monkeypatch, sleeps, [with_headers(fake_response(503), **{"Retry-After": "7"}),
                                 with_headers(fake_response(503), **{"Retry-After": "3600"}),
                                 fake_response(200)])
     assert sleeps == [7.0, 30.0]
@@ -123,3 +123,18 @@ def test_non_transient_exception_not_retried(monkeypatch, sleeps):
     with pytest.raises(requests.exceptions.InvalidURL):
         _call(monkeypatch, sleeps, [requests.exceptions.InvalidURL("bad"), fake_response(200)])
     assert sleeps == []
+
+
+def test_429_is_not_retried_even_with_retry_after(monkeypatch, sleeps):
+    """Retrying a rate limit quickly makes it worse; the caller backs off instead."""
+    r, fn = _call(monkeypatch, sleeps, [with_headers(fake_response(429), **{"Retry-After": "1"}),
+                                        fake_response(200)])
+    assert r.status_code == 429 and fn.call_count == 1 and sleeps == []
+
+
+@pytest.mark.parametrize("header, expected", [(None, None), ("120", 120.0), ("0", None), ("-3", None),
+                                              ("soon", None), ("99999", 99999.0)])
+def test_retry_after_s_is_uncapped(header, expected):
+    r = fake_response(429)
+    r.headers = {} if header is None else {"Retry-After": header}
+    assert net.retry_after_s(r) == expected

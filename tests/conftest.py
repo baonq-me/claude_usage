@@ -1,6 +1,5 @@
 """Shared fixtures. Tests never touch the network: HTTP is mocked or served on 127.0.0.1."""
 import socket
-from unittest import mock
 
 import pytest
 
@@ -50,19 +49,3 @@ def default_config(monkeypatch):
     monkeypatch.setattr(config, "FULL_SIGN_IN_LINK", False)
     monkeypatch.setattr(config, "SCOPES", "user:profile")
     return config
-
-
-def fake_response(status=200, body=None, text=None):
-    """A stand-in for requests.Response with what the package reads."""
-    r = mock.Mock()
-    r.status_code = status
-    r.ok = 200 <= status < 400
-    r.json.return_value = body if body is not None else {}
-    r.text = text if text is not None else str(body)
-    return r
-
-
-def token_body(access="at-1", refresh="rt-1", expires_in=3600, scope="user:profile", **extra):
-    body = {"access_token": access, "refresh_token": refresh, "expires_in": expires_in, "scope": scope}
-    body.update(extra)
-    return body

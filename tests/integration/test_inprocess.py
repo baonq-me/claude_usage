@@ -6,7 +6,7 @@ import pytest
 from claude_usage import __main__ as cli
 from claude_usage import config, oauth, store, usage
 
-from .fake_server import FakeServer, s256
+from ..support.fake_server import FakeServer, s256
 
 
 @pytest.fixture

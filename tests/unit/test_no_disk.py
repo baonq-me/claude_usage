@@ -11,7 +11,7 @@ import pytest
 from claude_usage import __main__ as cli
 from claude_usage import oauth, store, usage, net
 
-from .conftest import fake_response, token_body
+from ..support.mocks import fake_response, token_body
 
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
 
