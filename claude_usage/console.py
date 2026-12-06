@@ -11,7 +11,7 @@ import time
 
 import requests
 
-from . import config, oauth, store, usage
+from . import oauth, store, usage
 
 LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
 BAR_WIDTH = 30
@@ -61,10 +61,7 @@ class _Style:
 
 
 def _login_status() -> dict | None:
-    try:
-        return store.load(config.TOKENS_FILE)
-    except (OSError, ValueError):
-        return None
+    return store.load(store.TOKENS)
 
 
 def relogin_text(tokens: dict | None, now: float) -> str | None:
@@ -73,11 +70,11 @@ def relogin_text(tokens: dict | None, now: float) -> str | None:
         return None
     at = tokens.get("relogin_at")
     if not at:
-        return "login again by: unknown (run `login` again once to record it)"
+        return "login again by: unknown"
     when = dt.datetime.fromtimestamp(at).astimezone()
     approx = " (estimated)" if tokens.get("relogin_estimated") else ""
     if at <= now:
-        return f"login expired {when:%a %d %b %Y %H:%M}: run `login` again"
+        return f"login expired {when:%a %d %b %Y %H:%M}: restart to log in again"
     return f"login again by {when:%a %d %b %Y %H:%M} (in {_fmt_span(at - now)}){approx}"
 
 

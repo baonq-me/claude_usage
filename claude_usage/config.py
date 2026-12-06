@@ -1,6 +1,5 @@
 """Constants for the Claude OAuth flow (unofficial; mirrors Claude Code's public client)."""
 import os
-from pathlib import Path
 
 CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 # Claude Code 2.1.337 uses claude.com/cai/...; the older host was https://claude.ai/oauth/authorize
@@ -23,10 +22,10 @@ COMPACT_SCOPES = [
 # Usage-only. user:profile is the one scope the usage endpoint needs (Claude Code reads usage only
 # when the token has it). No user:inference, so the token cannot call the model.
 SCOPES = os.environ.get("CLAUDE_SCOPES", "user:profile")
+FORBIDDEN_SCOPES = {"user:inference"}  # usage-only: never ask for model access
+if FORBIDDEN_SCOPES & set(SCOPES.split()):
+    raise SystemExit(f"CLAUDE_SCOPES must not include {', '.join(sorted(FORBIDDEN_SCOPES))}")
 
-DATA_DIR = Path(os.environ.get("CLAUDE_USAGE_DIR", Path(__file__).resolve().parent.parent / ".tokens"))
-TOKENS_FILE = DATA_DIR / "tokens.json"
-PENDING_FILE = DATA_DIR / "pending.json"
 
 REFRESH_MARGIN_S = 300  # refresh 5 min before expiry
 DEFAULT_REFRESH_TTL_S = 30 * 86400  # assumed login lifetime when the server gives none (as Claude Code)

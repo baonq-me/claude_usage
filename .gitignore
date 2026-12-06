@@ -1,8 +1,9 @@
 .venv/
 __pycache__/
 *.pyc
-# secrets: OAuth tokens and pending PKCE state
+# tokens are memory-only; ignore any stray secret files just in case
 .tokens/
 tokens.json
 pending.json
+.pytest_cache/
 .DS_Store

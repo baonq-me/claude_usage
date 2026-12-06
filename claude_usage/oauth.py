@@ -70,7 +70,7 @@ def start_login() -> str:
     challenge = _b64url(hashlib.sha256(verifier.encode()).digest())
     state = _b64url(secrets.token_bytes(32))
     short = compact_url(challenge)
-    store.save(config.PENDING_FILE, {"verifier": verifier, "state": state,
+    store.save(store.PENDING, {"verifier": verifier, "state": state,
                                      "short_link": short is not None, "created": time.time()})
     return short or _full_url(challenge, state)
 
@@ -84,7 +84,8 @@ def _to_tokens(t: dict, old: dict | None = None) -> dict:
     never moves later.
     """
     if "access_token" not in t:
-        raise AuthError(f"no access_token in response: {t}")
+        # Never echo the response: it may hold a refresh token.
+        raise AuthError(f"no access_token in token response (fields: {', '.join(sorted(t)) or 'none'})")
     now = time.time()
     rt_in = t.get("refresh_token_expires_in")
     rt_at = now + rt_in if isinstance(rt_in, (int, float)) else None
@@ -101,7 +102,7 @@ def _to_tokens(t: dict, old: dict | None = None) -> dict:
     return {
         "access_token": t["access_token"],
         "refresh_token": t.get("refresh_token") or (old or {}).get("refresh_token"),
-        "expires_at": now + int(t.get("expires_in", 3600)),
+        "expires_at": now + (t["expires_in"] if isinstance(t.get("expires_in"), (int, float)) else 3600),
         "scope": t.get("scope") or (old or {}).get("scope"),
         "logged_in_at": logged_in_at,
         "relogin_at": relogin_at,
@@ -111,9 +112,9 @@ def _to_tokens(t: dict, old: dict | None = None) -> dict:
 
 def finish_login(pasted: str) -> dict:
     """Exchange the pasted CODE#STATE for tokens and save them."""
-    pending = store.load(config.PENDING_FILE)
+    pending = store.load(store.PENDING)
     if not pending:
-        raise AuthError("no pending login; run `login-url` first")
+        raise AuthError("no pending login; start a new login")
     code, _, state = pasted.strip().partition("#")
     if not code:
         raise AuthError("empty code")
@@ -132,14 +133,14 @@ def finish_login(pasted: str) -> dict:
     if not r.ok:
         raise AuthError(f"token exchange failed: HTTP {r.status_code} {r.text}")
     tokens = _to_tokens(r.json())
-    store.save(config.TOKENS_FILE, tokens)
-    store.delete(config.PENDING_FILE)
+    store.save(store.TOKENS, tokens)
+    store.delete(store.PENDING)
     return tokens
 
 
 def refresh(tokens: dict) -> dict:
     if not tokens.get("refresh_token"):
-        raise AuthError("no refresh_token; log in again")
+        raise AuthError("no refresh_token; restart to log in again")
     # Same shape as Claude Code: JSON body that restates the granted scope.
     r = requests.post(config.TOKEN_URL, json={
         "grant_type": "refresh_token",
@@ -150,14 +151,14 @@ def refresh(tokens: dict) -> dict:
     if not r.ok:
         raise AuthError(f"refresh failed: HTTP {r.status_code} {r.text}")
     new = _to_tokens(r.json(), old=tokens)
-    store.save(config.TOKENS_FILE, new)  # refresh token may rotate: persist immediately
+    store.save(store.TOKENS, new)  # refresh token may rotate: replace it right away
     return new
 
 
 def get_valid_tokens(force_refresh: bool = False) -> dict:
-    tokens = store.load(config.TOKENS_FILE)
+    tokens = store.load(store.TOKENS)
     if not tokens:
-        raise AuthError("not logged in; run `login`")
+        raise AuthError("not logged in")
     if force_refresh or time.time() > tokens["expires_at"] - config.REFRESH_MARGIN_S:
         tokens = refresh(tokens)
     return tokens
