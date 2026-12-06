@@ -24,6 +24,7 @@ Interactive:
 ```bash
 python -m claude_usage login
 # open the printed URL, log in, copy CODE#STATE from the page, paste it into the prompt
+# the live console opens right after login (add --no-console to skip it)
 ```
 
 Two steps, for when the code arrives later (e.g. typed into the device):
@@ -33,7 +34,32 @@ python -m claude_usage login-url             # prints the URL and saves the PKCE
 python -m claude_usage exchange 'CODE#STATE'
 ```
 
-### 2. Read usage
+### 2. Live console
+
+```bash
+python -m claude_usage            # same as: python -m claude_usage console
+python -m claude_usage console --interval 120
+```
+
+```
+Claude usage
+
+  5-hour  ███████░░░░░░░░░░░░░░░░░░░░░░░  24.0% used   76.0% left
+          resets Sun 06 Dec 22:00 (in 9h 29m)
+
+  7-day   ███████████████████████████░░░  91.0% used    9.0% left
+          resets Thu 10 Dec 15:00 (in 4d 2h)
+
+  updated 12:30:05 · next update in 4m 58s
+  [r] update now   [q] quit
+```
+
+- Updates every 5 minutes by default. Press `r` to update now and `q` (or Ctrl-C) to quit.
+- Bars turn yellow at 70% and red at 90%. Reset times are in local time. Set `NO_COLOR=1` to turn off colors.
+- If an update fails, the last good numbers stay on screen with the error under them.
+- Without a terminal (for example under a service manager), it prints one line per update instead.
+
+### 3. Read usage once
 
 ```bash
 python -m claude_usage usage         # summary
@@ -65,6 +91,9 @@ python -m claude_usage logout    # delete stored tokens
 | Variable | Default | Notes |
 |---|---|---|
 | `CLAUDE_SCOPES` | `user:profile` | Try `user:profile user:sessions:claude_code` if login or usage is rejected |
+| `CLAUDE_AUTHORIZE_URL` | `https://claude.com/cai/oauth/authorize` | Login page host Claude Code 2.1.337 uses. Older: `https://claude.ai/oauth/authorize` |
+| `CLAUDE_USAGE_URL` | `https://api.anthropic.com/api/oauth/usage` | Usage endpoint |
+| `CLAUDE_USAGE_INTERVAL` | `300` | Seconds between console updates |
 | `CLAUDE_TOKEN_URL` | `https://platform.claude.com/v1/oauth/token` | Older host: `https://console.anthropic.com/v1/oauth/token` |
 | `CLAUDE_REDIRECT_URI` | `https://platform.claude.com/oauth/code/callback` | Must match the token host. Older: `https://console.anthropic.com/oauth/code/callback` |
 | `CLAUDE_USAGE_DIR` | `./.tokens` | Where the token and pending-login files are stored |
@@ -73,8 +102,8 @@ python -m claude_usage logout    # delete stored tokens
 
 | Step | Request |
 |---|---|
-| Authorize | `https://claude.ai/oauth/authorize` (PKCE S256, `code=true`) |
-| Token | `POST {TOKEN_URL}`. Code exchange sends JSON; refresh sends a form-encoded body |
+| Authorize | `{AUTHORIZE_URL}` (PKCE S256, `code=true`) |
+| Token | `POST {TOKEN_URL}`. Code exchange and refresh both send JSON (refresh also restates `scope`), as Claude Code does |
 | Usage | `GET https://api.anthropic.com/api/oauth/usage` with `Authorization: Bearer …` and `anthropic-beta: oauth-2025-04-20` |
 
 The usage response has `five_hour` and `seven_day` objects. Each holds `utilization` (a percentage from 0 to 100) and `resets_at`. Either object can be `null`.

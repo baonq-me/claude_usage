@@ -76,10 +76,12 @@ def finish_login(pasted: str) -> dict:
 def refresh(tokens: dict) -> dict:
     if not tokens.get("refresh_token"):
         raise AuthError("no refresh_token; log in again")
-    r = requests.post(config.TOKEN_URL, data={
+    # Same shape as Claude Code: JSON body that restates the granted scope.
+    r = requests.post(config.TOKEN_URL, json={
         "grant_type": "refresh_token",
         "refresh_token": tokens["refresh_token"],
         "client_id": config.CLIENT_ID,
+        "scope": tokens.get("scope") or config.SCOPES,
     }, timeout=30)
     if not r.ok:
         raise AuthError(f"refresh failed: HTTP {r.status_code} {r.text}")
