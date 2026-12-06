@@ -1,0 +1,108 @@
+"""Unit tests for the CLI login loop and main() (HTTP mocked)."""
+from unittest import mock
+
+import pytest
+
+from claude_usage import __main__ as cli
+from claude_usage import oauth, store
+
+from .conftest import fake_response, token_body
+
+
+def _io(answers):
+    it = iter(answers)
+    outs = []
+    return (lambda prompt="": next(it)), outs.append, outs
+
+
+def test_login_retries_then_raises(default_config, monkeypatch):
+    post = mock.Mock(return_value=fake_response(400, text="invalid_grant"))
+    monkeypatch.setattr(oauth.requests, "post", post)
+    read, out, outs = _io(["bad1", "bad2", "bad3", "never-read"])
+    with pytest.raises(oauth.AuthError, match="invalid_grant"):
+        cli.login(read=read, out=out)
+    assert post.call_count == cli.MAX_CODE_ATTEMPTS == 3
+    assert sum("Try again." in o for o in outs) == 2
+    assert outs[1].startswith("https://claude.ai/oauth/authorize?E")
+
+
+def test_login_succeeds_on_second_try(default_config, monkeypatch):
+    post = mock.Mock(side_effect=[fake_response(400, text="invalid_grant"),
+                                  fake_response(200, token_body())])
+    monkeypatch.setattr(oauth.requests, "post", post)
+    read, out, outs = _io(["bad", "good#x"])
+    tokens = cli.login(read=read, out=out)
+    assert tokens["access_token"] == "at-1"
+    assert [c.kwargs["json"]["code"] for c in post.call_args_list] == ["bad", "good"]
+    assert any("Signed in. Granted scope: user:profile" in o for o in outs)
+    assert store.load(store.TOKENS)["access_token"] == "at-1"
+
+
+def test_login_empty_code_counts_as_attempt(default_config, monkeypatch):
+    post = mock.Mock(return_value=fake_response(200, token_body()))
+    monkeypatch.setattr(oauth.requests, "post", post)
+    read, out, _ = _io(["", "ok"])
+    cli.login(read=read, out=out)
+    assert post.call_count == 1
+
+
+def test_main_once(default_config, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "login", lambda: None)
+    monkeypatch.setattr(cli.usage, "fetch_raw",
+                        lambda: {"five_hour": {"utilization": 10, "resets_at": "R1"}, "seven_day": None})
+    assert cli.main(["--once"]) == 0
+    out = capsys.readouterr().out
+    assert "five_hour  used  10.0%  left  90.0%  resets R1" in out
+    assert "seven_day  used   0.0%  left 100.0%  resets None" in out
+
+
+def test_main_once_raw(default_config, monkeypatch, capsys):
+    import json
+    raw = {"five_hour": {"utilization": 10}, "extra": [1, 2]}
+    monkeypatch.setattr(cli, "login", lambda: None)
+    monkeypatch.setattr(cli.usage, "fetch_raw", lambda: raw)
+    assert cli.main(["--once", "--raw"]) == 0
+    assert json.loads(capsys.readouterr().out) == raw
+
+
+def test_main_auth_error_exit_1(monkeypatch, capsys):
+    def fail():
+        raise oauth.AuthError("nope")
+
+    monkeypatch.setattr(cli, "login", fail)
+    assert cli.main(["--once"]) == 1
+    assert "error: nope" in capsys.readouterr().err
+
+
+def test_main_eof_exit_1(monkeypatch):
+    def eof():
+        raise EOFError
+
+    monkeypatch.setattr(cli, "login", eof)
+    assert cli.main(["--once"]) == 1
+
+
+def test_main_console_mode(monkeypatch):
+    monkeypatch.setattr(cli, "login", lambda: None)
+    run = mock.Mock(return_value=0)
+    monkeypatch.setattr(cli.console, "run", run)
+    assert cli.main(["--interval", "7"]) == 0
+    run.assert_called_once_with(7)
+
+
+def test_main_network_error_is_clean(monkeypatch, capsys):
+    def boom():
+        raise cli.requests.ConnectionError("unreachable")
+
+    monkeypatch.setattr(cli, "login", boom)
+    assert cli.main(["--once"]) == 1
+    assert "error: unreachable" in capsys.readouterr().err
+
+
+def test_login_retries_network_error(default_config, monkeypatch):
+    post = mock.Mock(side_effect=[cli.requests.ConnectionError("down"),
+                                  fake_response(200, token_body())])
+    monkeypatch.setattr(oauth.requests, "post", post)
+    read, out, outs = _io(["c1", "c2"])
+    assert cli.login(read=read, out=out)["access_token"] == "at-1"
+    assert any("error: down" in o for o in outs)

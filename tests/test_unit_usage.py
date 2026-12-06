@@ -1,0 +1,85 @@
+"""Unit tests for claude_usage.usage (HTTP mocked)."""
+import time
+from unittest import mock
+
+import pytest
+
+from claude_usage import config, oauth, store, usage
+
+from .conftest import fake_response, token_body
+
+USAGE = {"five_hour": {"utilization": 12.5, "resets_at": "2026-12-06T10:00:00Z"},
+         "seven_day": {"utilization": 40, "resets_at": "2026-12-10T00:00:00Z"}}
+
+
+@pytest.fixture
+def logged_in(default_config):
+    store.save(store.TOKENS, {"access_token": "at-1", "refresh_token": "rt-1",
+                              "expires_at": time.time() + 86400, "scope": "user:profile",
+                              "relogin_at": time.time() + 86400})
+
+
+def test_fetch_raw_headers(logged_in, monkeypatch):
+    get = mock.Mock(return_value=fake_response(200, USAGE))
+    monkeypatch.setattr(usage.requests, "get", get)
+    assert usage.fetch_raw() == USAGE
+    (url,), kw = get.call_args
+    assert url == config.USAGE_URL
+    assert kw["headers"]["Authorization"] == "Bearer at-1"
+    assert kw["headers"]["anthropic-beta"] == "oauth-2025-04-20"
+
+
+def test_fetch_raw_401_refreshes_once_and_retries(logged_in, monkeypatch):
+    get = mock.Mock(side_effect=[fake_response(401, text="expired"), fake_response(200, USAGE)])
+    post = mock.Mock(return_value=fake_response(200, token_body(access="at-2", refresh="rt-2")))
+    monkeypatch.setattr(usage.requests, "get", get)
+    monkeypatch.setattr(oauth.requests, "post", post)
+    assert usage.fetch_raw() == USAGE
+    assert post.call_count == 1
+    assert [c.kwargs["headers"]["Authorization"] for c in get.call_args_list] == ["Bearer at-1", "Bearer at-2"]
+    assert store.load(store.TOKENS)["refresh_token"] == "rt-2"
+
+
+def test_fetch_raw_second_401_raises(logged_in, monkeypatch):
+    get = mock.Mock(return_value=fake_response(401, text="expired"))
+    post = mock.Mock(return_value=fake_response(200, token_body(access="at-2")))
+    monkeypatch.setattr(usage.requests, "get", get)
+    monkeypatch.setattr(oauth.requests, "post", post)
+    with pytest.raises(oauth.AuthError):
+        usage.fetch_raw()
+    assert get.call_count == 2
+    assert post.call_count == 1
+
+
+@pytest.mark.parametrize("status", [403, 429, 500])
+def test_fetch_raw_non_ok(logged_in, monkeypatch, status):
+    monkeypatch.setattr(usage.requests, "get", mock.Mock(return_value=fake_response(status, text="bad")))
+    with pytest.raises(oauth.AuthError, match=f"HTTP {status}"):
+        usage.fetch_raw()
+
+
+def test_fetch_raw_not_logged_in(default_config, monkeypatch):
+    get = mock.Mock()
+    monkeypatch.setattr(usage.requests, "get", get)
+    with pytest.raises(oauth.AuthError, match="not logged in"):
+        usage.fetch_raw()
+    get.assert_not_called()
+
+
+def test_summarize():
+    s = usage.summarize(USAGE)
+    assert s == {"five_hour": {"used": 12.5, "left": 87.5, "resets_at": "2026-12-06T10:00:00Z"},
+                 "seven_day": {"used": 40.0, "left": 60.0, "resets_at": "2026-12-10T00:00:00Z"}}
+
+
+def test_summarize_null_windows():
+    s = usage.summarize({"five_hour": None, "seven_day": {"utilization": None}})
+    assert s["five_hour"] == {"used": 0.0, "left": 100.0, "resets_at": None}
+    assert s["seven_day"] == {"used": 0.0, "left": 100.0, "resets_at": None}
+    assert usage.summarize({})["five_hour"]["used"] == 0.0
+
+
+def test_summarize_left_never_negative():
+    s = usage.summarize({"five_hour": {"utilization": 130}, "seven_day": {"utilization": 100}})
+    assert s["five_hour"]["left"] == 0.0
+    assert s["seven_day"]["left"] == 0.0
