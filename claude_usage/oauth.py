@@ -75,14 +75,37 @@ def start_login() -> str:
     return short or _full_url(challenge, state)
 
 
-def _to_tokens(t: dict, old_refresh: str | None = None) -> dict:
+def _to_tokens(t: dict, old: dict | None = None) -> dict:
+    """Build the stored token record from a token response.
+
+    relogin_at is when the refresh token expires, i.e. when the login flow must run
+    again. Same rule as Claude Code: at sign-in use refresh_token_expires_in, else
+    assume 30 days; on refresh keep the earlier of the old and new values, so it
+    never moves later.
+    """
     if "access_token" not in t:
         raise AuthError(f"no access_token in response: {t}")
+    now = time.time()
+    rt_in = t.get("refresh_token_expires_in")
+    rt_at = now + rt_in if isinstance(rt_in, (int, float)) else None
+    if old is None:  # sign-in
+        relogin_at, estimated, logged_in_at = rt_at or now + config.DEFAULT_REFRESH_TTL_S, rt_at is None, now
+    else:
+        prev, logged_in_at = old.get("relogin_at"), old.get("logged_in_at")
+        if prev is None:  # unknown (token saved before this field existed)
+            relogin_at, estimated = None, False
+        elif rt_at is not None and rt_at < prev:
+            relogin_at, estimated = rt_at, False
+        else:
+            relogin_at, estimated = prev, old.get("relogin_estimated", False)
     return {
         "access_token": t["access_token"],
-        "refresh_token": t.get("refresh_token") or old_refresh,
-        "expires_at": time.time() + int(t.get("expires_in", 3600)),
-        "scope": t.get("scope"),
+        "refresh_token": t.get("refresh_token") or (old or {}).get("refresh_token"),
+        "expires_at": now + int(t.get("expires_in", 3600)),
+        "scope": t.get("scope") or (old or {}).get("scope"),
+        "logged_in_at": logged_in_at,
+        "relogin_at": relogin_at,
+        "relogin_estimated": estimated,
     }
 
 
@@ -126,7 +149,7 @@ def refresh(tokens: dict) -> dict:
     }, timeout=30)
     if not r.ok:
         raise AuthError(f"refresh failed: HTTP {r.status_code} {r.text}")
-    new = _to_tokens(r.json(), old_refresh=tokens["refresh_token"])
+    new = _to_tokens(r.json(), old=tokens)
     store.save(config.TOKENS_FILE, new)  # refresh token may rotate: persist immediately
     return new
 

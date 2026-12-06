@@ -11,7 +11,7 @@ import time
 
 import requests
 
-from . import oauth, usage
+from . import config, oauth, store, usage
 
 LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
 BAR_WIDTH = 30
@@ -60,8 +60,29 @@ class _Style:
         return self._c("31" if pct >= 90 else "33" if pct >= 70 else "32", t)
 
 
+def _login_status() -> dict | None:
+    try:
+        return store.load(config.TOKENS_FILE)
+    except (OSError, ValueError):
+        return None
+
+
+def relogin_text(tokens: dict | None, now: float) -> str | None:
+    """'login again by …' line from the stored token record, or None if not logged in."""
+    if not tokens:
+        return None
+    at = tokens.get("relogin_at")
+    if not at:
+        return "login again by: unknown (run `login` again once to record it)"
+    when = dt.datetime.fromtimestamp(at).astimezone()
+    approx = " (estimated)" if tokens.get("relogin_estimated") else ""
+    if at <= now:
+        return f"login expired {when:%a %d %b %Y %H:%M}: run `login` again"
+    return f"login again by {when:%a %d %b %Y %H:%M} (in {_fmt_span(at - now)}){approx}"
+
+
 def render(summary: dict | None, error: str | None, last_ok: float | None,
-           next_at: float, fetching: bool, st: _Style) -> list[str]:
+           next_at: float, fetching: bool, st: _Style, tokens: dict | None = None) -> list[str]:
     now = time.time()
     lines = [st.bold("Claude usage"), ""]
     if summary is None:
@@ -80,6 +101,11 @@ def render(summary: dict | None, error: str | None, last_ok: float | None,
     if error:
         lines.append(st.red(f"  error: {error}"))
         lines.append("")
+    relogin = relogin_text(tokens, now)
+    if relogin:
+        at = (tokens or {}).get("relogin_at")
+        urgent = at is not None and at - now < 3 * 86400
+        lines.append(st.red(f"  {relogin}") if urgent else st.dim(f"  {relogin}"))
     updated = dt.datetime.fromtimestamp(last_ok).strftime("%H:%M:%S") if last_ok else "never"
     status = "updating…" if fetching else f"next update in {_fmt_span(next_at - now)}"
     lines.append(st.dim(f"  updated {updated} · {status}"))
@@ -101,7 +127,8 @@ def _run_plain(interval: int) -> None:
             print(f"{stamp} error: {err}", flush=True)
         else:
             parts = [f"{LABELS[k]} {w['used']:.1f}% used (resets {w['resets_at']})" for k, w in summary.items()]
-            print(f"{stamp} " + " | ".join(parts), flush=True)
+            relogin = relogin_text(_login_status(), time.time())
+            print(f"{stamp} " + " | ".join(parts + ([relogin] if relogin else [])), flush=True)
         time.sleep(interval)
 
 
@@ -120,18 +147,20 @@ def run(interval: int) -> int:
     fd = sys.stdin.fileno()
     saved = termios.tcgetattr(fd)
     summary = error = last_ok = None
+    tokens = _login_status()
     next_at = 0.0
     try:
         tty.setcbreak(fd)
         sys.stdout.write("\033[?25l\033[2J")  # hide cursor, clear once
         while True:
             if time.time() >= next_at:
-                _draw(render(summary, error, last_ok, next_at, True, st))
+                _draw(render(summary, error, last_ok, next_at, True, st, tokens))
                 new, error = _fetch()
+                tokens = _login_status()  # a fetch may have refreshed (and re-saved) tokens
                 if new is not None:  # on failure keep showing the last good data
                     summary, last_ok = new, time.time()
                 next_at = time.time() + interval
-            _draw(render(summary, error, last_ok, next_at, False, st))
+            _draw(render(summary, error, last_ok, next_at, False, st, tokens))
             ready, _, _ = select.select([sys.stdin], [], [], 1.0)
             if ready:
                 key = sys.stdin.read(1).lower()

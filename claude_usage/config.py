@@ -29,4 +29,5 @@ TOKENS_FILE = DATA_DIR / "tokens.json"
 PENDING_FILE = DATA_DIR / "pending.json"
 
 REFRESH_MARGIN_S = 300  # refresh 5 min before expiry
+DEFAULT_REFRESH_TTL_S = 30 * 86400  # assumed login lifetime when the server gives none (as Claude Code)
 POLL_INTERVAL_S = int(os.environ.get("CLAUDE_USAGE_INTERVAL", "300"))  # console update period
