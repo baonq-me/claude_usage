@@ -4,7 +4,7 @@ from unittest import mock
 import pytest
 
 from claude_usage import __main__ as cli
-from claude_usage import oauth, store
+from claude_usage import oauth, store, net
 
 from .conftest import fake_response, token_body
 
@@ -17,7 +17,7 @@ def _io(answers):
 
 def test_login_retries_then_raises(default_config, monkeypatch):
     post = mock.Mock(return_value=fake_response(400, text="invalid_grant"))
-    monkeypatch.setattr(oauth.requests, "post", post)
+    monkeypatch.setattr(net.requests, "post", post)
     read, out, outs = _io(["bad1", "bad2", "bad3", "never-read"])
     with pytest.raises(oauth.AuthError, match="invalid_grant"):
         cli.login(read=read, out=out)
@@ -29,7 +29,7 @@ def test_login_retries_then_raises(default_config, monkeypatch):
 def test_login_succeeds_on_second_try(default_config, monkeypatch):
     post = mock.Mock(side_effect=[fake_response(400, text="invalid_grant"),
                                   fake_response(200, token_body())])
-    monkeypatch.setattr(oauth.requests, "post", post)
+    monkeypatch.setattr(net.requests, "post", post)
     read, out, outs = _io(["bad", "good#x"])
     tokens = cli.login(read=read, out=out)
     assert tokens["access_token"] == "at-1"
@@ -40,7 +40,7 @@ def test_login_succeeds_on_second_try(default_config, monkeypatch):
 
 def test_login_empty_code_counts_as_attempt(default_config, monkeypatch):
     post = mock.Mock(return_value=fake_response(200, token_body()))
-    monkeypatch.setattr(oauth.requests, "post", post)
+    monkeypatch.setattr(net.requests, "post", post)
     read, out, _ = _io(["", "ok"])
     cli.login(read=read, out=out)
     assert post.call_count == 1
@@ -102,7 +102,10 @@ def test_main_network_error_is_clean(monkeypatch, capsys):
 def test_login_retries_network_error(default_config, monkeypatch):
     post = mock.Mock(side_effect=[cli.requests.ConnectionError("down"),
                                   fake_response(200, token_body())])
-    monkeypatch.setattr(oauth.requests, "post", post)
-    read, out, outs = _io(["c1", "c2"])
+    monkeypatch.setattr(net.requests, "post", post)
+    read, out, outs = _io(["c1", "never-read"])
+    # The dropped connection is retried inside net, so the same code is sent again
+    # and the user is not asked twice.
     assert cli.login(read=read, out=out)["access_token"] == "at-1"
-    assert any("error: down" in o for o in outs)
+    assert [c.kwargs["json"]["code"] for c in post.call_args_list] == ["c1", "c1"]
+    assert not any("error:" in o for o in outs)

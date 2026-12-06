@@ -9,7 +9,7 @@ from unittest import mock
 import pytest
 
 from claude_usage import __main__ as cli
-from claude_usage import oauth, store, usage
+from claude_usage import oauth, store, usage, net
 
 from .conftest import fake_response, token_body
 
@@ -61,8 +61,8 @@ def test_full_flow_never_writes(default_config, monkeypatch, tmp_path, no_disk_w
         fake_response(401, text="expired"),
         fake_response(200, {"five_hour": {"utilization": 2}}),
     ])
-    monkeypatch.setattr(oauth.requests, "post", post)
-    monkeypatch.setattr(usage.requests, "get", get)
+    monkeypatch.setattr(net.requests, "post", post)
+    monkeypatch.setattr(net.requests, "get", get)
 
     outs = []
     cli.login(read=lambda _="": "code#state", out=outs.append)

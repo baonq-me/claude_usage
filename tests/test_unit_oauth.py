@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 
-from claude_usage import config, oauth, store
+from claude_usage import config, oauth, store, net
 
 from .conftest import fake_response, token_body
 
@@ -126,7 +126,7 @@ def test_start_login_fresh_secrets_each_time(default_config):
 @pytest.fixture
 def post(monkeypatch):
     m = mock.Mock(return_value=fake_response(200, token_body()))
-    monkeypatch.setattr(oauth.requests, "post", m)
+    monkeypatch.setattr(net.requests, "post", m)
     return m
 
 
@@ -181,7 +181,7 @@ def test_finish_login_without_pending(default_config, post):
 
 
 def test_finish_login_http_error(default_config, monkeypatch):
-    monkeypatch.setattr(oauth.requests, "post",
+    monkeypatch.setattr(net.requests, "post",
                         mock.Mock(return_value=fake_response(400, text="invalid_grant")))
     oauth.start_login()
     with pytest.raises(oauth.AuthError, match="HTTP 400 invalid_grant"):
@@ -191,7 +191,7 @@ def test_finish_login_http_error(default_config, monkeypatch):
 
 
 def test_finish_login_no_access_token(default_config, monkeypatch):
-    monkeypatch.setattr(oauth.requests, "post", mock.Mock(return_value=fake_response(200, {"error": "x"})))
+    monkeypatch.setattr(net.requests, "post", mock.Mock(return_value=fake_response(200, {"error": "x"})))
     oauth.start_login()
     with pytest.raises(oauth.AuthError, match="no access_token"):
         oauth.finish_login("code")
@@ -277,7 +277,7 @@ def _stored(expires_at, refresh_token="rt-1"):
 
 def test_refresh_posts_json_and_saves_rotated(default_config, monkeypatch):
     post = mock.Mock(return_value=fake_response(200, token_body(access="at-2", refresh="rt-2")))
-    monkeypatch.setattr(oauth.requests, "post", post)
+    monkeypatch.setattr(net.requests, "post", post)
     old = _stored(time.time() + 10)
     new = oauth.refresh(old)
     (url,), kw = post.call_args
@@ -291,7 +291,7 @@ def test_refresh_posts_json_and_saves_rotated(default_config, monkeypatch):
 
 def test_refresh_scope_falls_back_to_config(default_config, monkeypatch):
     post = mock.Mock(return_value=fake_response(200, token_body()))
-    monkeypatch.setattr(oauth.requests, "post", post)
+    monkeypatch.setattr(net.requests, "post", post)
     oauth.refresh({"refresh_token": "rt", "scope": None})
     assert post.call_args.kwargs["json"]["scope"] == config.SCOPES
 
@@ -302,7 +302,7 @@ def test_refresh_without_refresh_token(default_config):
 
 
 def test_refresh_http_error(default_config, monkeypatch):
-    monkeypatch.setattr(oauth.requests, "post", mock.Mock(return_value=fake_response(401, text="nope")))
+    monkeypatch.setattr(net.requests, "post", mock.Mock(return_value=fake_response(401, text="nope")))
     old = _stored(time.time() - 10)
     with pytest.raises(oauth.AuthError, match="refresh failed: HTTP 401"):
         oauth.refresh(old)
@@ -316,7 +316,7 @@ def test_get_valid_tokens_not_logged_in():
 
 def test_get_valid_tokens_no_refresh_when_fresh(default_config, monkeypatch):
     post = mock.Mock()
-    monkeypatch.setattr(oauth.requests, "post", post)
+    monkeypatch.setattr(net.requests, "post", post)
     rec = _stored(time.time() + config.REFRESH_MARGIN_S + 60)
     assert oauth.get_valid_tokens() == rec
     post.assert_not_called()
@@ -325,7 +325,7 @@ def test_get_valid_tokens_no_refresh_when_fresh(default_config, monkeypatch):
 @pytest.mark.parametrize("expires_in_s", [config.REFRESH_MARGIN_S - 60, 0, -100])
 def test_get_valid_tokens_refreshes_near_expiry(default_config, monkeypatch, expires_in_s):
     post = mock.Mock(return_value=fake_response(200, token_body(access="at-2", refresh="rt-2")))
-    monkeypatch.setattr(oauth.requests, "post", post)
+    monkeypatch.setattr(net.requests, "post", post)
     _stored(time.time() + expires_in_s)
     assert oauth.get_valid_tokens()["access_token"] == "at-2"
     post.assert_called_once()
@@ -333,7 +333,7 @@ def test_get_valid_tokens_refreshes_near_expiry(default_config, monkeypatch, exp
 
 def test_get_valid_tokens_forced(default_config, monkeypatch):
     post = mock.Mock(return_value=fake_response(200, token_body(access="at-2")))
-    monkeypatch.setattr(oauth.requests, "post", post)
+    monkeypatch.setattr(net.requests, "post", post)
     _stored(time.time() + 86400)
     assert oauth.get_valid_tokens(force_refresh=True)["access_token"] == "at-2"
     post.assert_called_once()

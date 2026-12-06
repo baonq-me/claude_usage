@@ -18,6 +18,8 @@ class FakeServer:
     Otherwise the verifier is only recorded (check it afterwards with s256()).
     bad_codes: codes that are rejected with HTTP 400.
     fail_first_usage: answer the first usage call with 401 to exercise refresh.
+    usage_faults: queued (status, headers) answers for the next usage calls, e.g.
+    [(503, {}), (429, {"Retry-After": "1"})], to simulate an overloaded server.
     """
 
     def __init__(self):
@@ -25,6 +27,7 @@ class FakeServer:
         self.challenge: str | None = None
         self.bad_codes: set[str] = {"bad"}
         self.fail_first_usage = False
+        self.usage_faults: list[tuple[int, dict]] = []
         self.access_token: str | None = None
         self.refresh_token: str | None = None
         self.usage = {
@@ -34,7 +37,8 @@ class FakeServer:
         self._usage_calls = 0
         self._lock = threading.Lock()
         self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
-        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+        self._thread = threading.Thread(target=self._httpd.serve_forever, kwargs={"poll_interval": 0.05},
+                                        daemon=True)
 
     @property
     def base(self) -> str:
@@ -77,8 +81,11 @@ class FakeServer:
             return 200, self._issue(7 * 86400)
         return 400, {"error": "unsupported_grant_type"}
 
-    def _usage(self, auth: str | None) -> tuple[int, dict]:
+    def _usage(self, auth: str | None) -> tuple[int, dict] | tuple[int, dict, dict]:
         self._usage_calls += 1
+        if self.usage_faults:
+            status, headers = self.usage_faults.pop(0)
+            return status, {"error": "simulated"}, headers
         if self.fail_first_usage and self._usage_calls == 1:
             return 401, {"error": "token expired"}
         if auth != f"Bearer {self.access_token}" or self.access_token is None:
@@ -92,9 +99,11 @@ class FakeServer:
             def log_message(self, *a):
                 pass
 
-            def _reply(self, status, body):
+            def _reply(self, status, body, headers=None):
                 data = json.dumps(body).encode()
                 self.send_response(status)
+                for k, v in (headers or {}).items():
+                    self.send_header(k, v)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()

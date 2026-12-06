@@ -32,6 +32,13 @@ def block_network(monkeypatch):
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
 
 
+@pytest.fixture(autouse=True)
+def fast_retries(monkeypatch):
+    """Keep retry backoff tiny so failure tests stay fast (counts and order are still real)."""
+    monkeypatch.setattr(config, "RETRY_BACKOFF_S", 0.001)
+    monkeypatch.setattr(config, "RETRY_AFTER_MAX_S", 0.05)
+
+
 @pytest.fixture
 def default_config(monkeypatch):
     """Pin config to the built-in defaults, whatever the developer's environment says."""

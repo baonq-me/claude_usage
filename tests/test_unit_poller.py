@@ -1,0 +1,136 @@
+"""Unit tests for the console's update schedule: backoff after failures, recovery, keeping last data."""
+import pytest
+
+from claude_usage import config, console
+
+DATA = {"five_hour": {"used": 10.0, "left": 90.0, "resets_at": None},
+        "seven_day": {"used": 20.0, "left": 80.0, "resets_at": None}}
+
+
+class Clock:
+    def __init__(self, t=1000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def scripted(*results):
+    """A fetch that returns the given (data, error) pairs in order."""
+    it = iter(results)
+    return lambda: next(it)
+
+
+OK = (DATA, None)
+FAIL = (None, "connection refused")
+
+
+@pytest.mark.parametrize("failures, expected", [(0, 300), (1, 15), (2, 30), (3, 60), (4, 120), (5, 240), (6, 300), (20, 300)])
+def test_retry_delay(monkeypatch, failures, expected):
+    monkeypatch.setattr(config, "CONSOLE_RETRY_MIN_S", 15.0)
+    assert console.retry_delay(failures, 300) == expected
+
+
+def test_retry_delay_never_exceeds_short_interval():
+    assert console.retry_delay(1, 10, base=15) == 10
+
+
+def test_first_poll_is_due_immediately():
+    p = console.Poller(300, fetch=scripted(OK), clock=Clock())
+    assert p.due()
+
+
+def test_success_schedules_full_interval():
+    clock = Clock()
+    p = console.Poller(300, fetch=scripted(OK), clock=clock)
+    p.poll()
+    assert p.summary == DATA and p.error is None and p.failures == 0
+    assert p.last_ok == 1000.0 and p.next_at == 1300.0 and not p.due()
+
+
+def test_failure_keeps_last_data_and_retries_sooner(monkeypatch):
+    monkeypatch.setattr(config, "CONSOLE_RETRY_MIN_S", 15.0)
+    clock = Clock()
+    p = console.Poller(300, fetch=scripted(OK, FAIL, FAIL, FAIL), clock=clock)
+    p.poll()
+    waits = []
+    for _ in range(3):
+        clock.t = p.next_at
+        p.poll()
+        waits.append(p.next_at - clock.t)
+    assert waits == [15, 30, 60]
+    assert p.summary == DATA and p.last_ok == 1000.0  # old numbers stay on screen
+    assert p.error == "connection refused" and p.failures == 3
+
+
+def test_recovery_clears_error_and_resets_backoff(monkeypatch):
+    monkeypatch.setattr(config, "CONSOLE_RETRY_MIN_S", 15.0)
+    clock = Clock()
+    p = console.Poller(300, fetch=scripted(FAIL, FAIL, OK, FAIL), clock=clock)
+    for _ in range(3):
+        clock.t = p.next_at
+        p.poll()
+    assert p.error is None and p.failures == 0 and p.next_at - clock.t == 300
+    clock.t = p.next_at
+    p.poll()
+    assert p.next_at - clock.t == 15  # backoff starts over
+
+
+def test_failure_before_any_data():
+    p = console.Poller(300, fetch=scripted(FAIL), clock=Clock())
+    p.poll()
+    assert p.summary is None and p.last_ok is None and p.failures == 1
+
+
+def test_error_without_message_still_shown():
+    p = console.Poller(300, fetch=scripted((None, None)), clock=Clock())
+    p.poll()
+    assert p.error == "update failed"
+
+
+def test_update_now():
+    clock = Clock()
+    p = console.Poller(300, fetch=scripted(OK), clock=clock)
+    p.poll()
+    assert not p.due()
+    p.update_now()
+    assert p.due()
+
+
+def test_long_outage_then_reconnect(monkeypatch):
+    """An hour offline: retries back off to the interval, then one success restores everything."""
+    monkeypatch.setattr(config, "CONSOLE_RETRY_MIN_S", 15.0)
+    clock = Clock()
+    results = [OK] + [FAIL] * 15 + [OK]
+    p = console.Poller(300, fetch=scripted(*results), clock=clock)
+    p.poll()
+    waits = []
+    for _ in range(16):
+        clock.t = p.next_at
+        p.poll()
+        waits.append(p.next_at - clock.t)
+    assert waits[:6] == [15, 30, 60, 120, 240, 300] and set(waits[6:15]) == {300}
+    assert waits[-1] == 300 and p.error is None and p.failures == 0 and p.last_ok == clock.t
+
+
+def test_render_shows_retry_status():
+    st = console._Style(False)
+    lines = console.render(DATA, "connection refused", 1000.0, 1015.0, False, st, None, failures=2)
+    text = "\n".join(lines)
+    assert "error: connection refused" in text
+    assert "retrying in" in text and "2 failed in a row" in text
+
+
+def test_worker_turns_exceptions_into_errors():
+    def boom():
+        raise RuntimeError("socket exploded")
+
+    w = console._Worker(boom)
+    w._thread.join(2)
+    assert w.done() and w.result == (None, "RuntimeError: socket exploded")
+
+
+def test_worker_returns_fetch_result():
+    w = console._Worker(lambda: OK)
+    w._thread.join(2)
+    assert w.result == OK

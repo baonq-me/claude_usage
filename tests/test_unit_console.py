@@ -112,7 +112,7 @@ def test_run_plain_error_line(monkeypatch, capsys):
     monkeypatch.setattr(console.time, "sleep", _stop)
     with pytest.raises(_Stop):
         console._run_plain(5)
-    assert capsys.readouterr().out.strip().endswith("error: nope")
+    assert "error: nope (retrying in" in capsys.readouterr().out
 
 
 def test_run_without_tty_stops_on_ctrl_c(monkeypatch, capsys):

@@ -4,7 +4,7 @@ from unittest import mock
 
 import pytest
 
-from claude_usage import config, oauth, store, usage
+from claude_usage import config, oauth, store, usage, net
 
 from .conftest import fake_response, token_body
 
@@ -21,7 +21,7 @@ def logged_in(default_config):
 
 def test_fetch_raw_headers(logged_in, monkeypatch):
     get = mock.Mock(return_value=fake_response(200, USAGE))
-    monkeypatch.setattr(usage.requests, "get", get)
+    monkeypatch.setattr(net.requests, "get", get)
     assert usage.fetch_raw() == USAGE
     (url,), kw = get.call_args
     assert url == config.USAGE_URL
@@ -32,8 +32,8 @@ def test_fetch_raw_headers(logged_in, monkeypatch):
 def test_fetch_raw_401_refreshes_once_and_retries(logged_in, monkeypatch):
     get = mock.Mock(side_effect=[fake_response(401, text="expired"), fake_response(200, USAGE)])
     post = mock.Mock(return_value=fake_response(200, token_body(access="at-2", refresh="rt-2")))
-    monkeypatch.setattr(usage.requests, "get", get)
-    monkeypatch.setattr(oauth.requests, "post", post)
+    monkeypatch.setattr(net.requests, "get", get)
+    monkeypatch.setattr(net.requests, "post", post)
     assert usage.fetch_raw() == USAGE
     assert post.call_count == 1
     assert [c.kwargs["headers"]["Authorization"] for c in get.call_args_list] == ["Bearer at-1", "Bearer at-2"]
@@ -43,8 +43,8 @@ def test_fetch_raw_401_refreshes_once_and_retries(logged_in, monkeypatch):
 def test_fetch_raw_second_401_raises(logged_in, monkeypatch):
     get = mock.Mock(return_value=fake_response(401, text="expired"))
     post = mock.Mock(return_value=fake_response(200, token_body(access="at-2")))
-    monkeypatch.setattr(usage.requests, "get", get)
-    monkeypatch.setattr(oauth.requests, "post", post)
+    monkeypatch.setattr(net.requests, "get", get)
+    monkeypatch.setattr(net.requests, "post", post)
     with pytest.raises(oauth.AuthError):
         usage.fetch_raw()
     assert get.call_count == 2
@@ -53,14 +53,14 @@ def test_fetch_raw_second_401_raises(logged_in, monkeypatch):
 
 @pytest.mark.parametrize("status", [403, 429, 500])
 def test_fetch_raw_non_ok(logged_in, monkeypatch, status):
-    monkeypatch.setattr(usage.requests, "get", mock.Mock(return_value=fake_response(status, text="bad")))
+    monkeypatch.setattr(net.requests, "get", mock.Mock(return_value=fake_response(status, text="bad")))
     with pytest.raises(oauth.AuthError, match=f"HTTP {status}"):
         usage.fetch_raw()
 
 
 def test_fetch_raw_not_logged_in(default_config, monkeypatch):
     get = mock.Mock()
-    monkeypatch.setattr(usage.requests, "get", get)
+    monkeypatch.setattr(net.requests, "get", get)
     with pytest.raises(oauth.AuthError, match="not logged in"):
         usage.fetch_raw()
     get.assert_not_called()
