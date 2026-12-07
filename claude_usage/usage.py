@@ -105,3 +105,44 @@ def summarize(raw: dict) -> dict:
         out[key] = _entry(float(w.get("utilization") or 0), _iso(w.get("resets_at")), label)
     out.update(model_limits(raw))
     return out
+
+
+# ISO 4217 minor-unit exponents that differ from the usual 2 (HUF is listed as 2 on purpose:
+# ISO says 2, even though cash has no fillér). Amounts arrive in minor units (cents for USD).
+CURRENCY_DECIMALS: dict[str, int] = {
+    "JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "UGX": 0, "PYG": 0, "XAF": 0, "XOF": 0,
+    "HUF": 2,
+    "BHD": 3, "KWD": 3, "JOD": 3, "OMR": 3, "TND": 3, "IQD": 3, "LYD": 3,
+}
+
+
+def _amount(value) -> float | None:
+    """A non-negative number (bools are not numbers), else None."""
+    n = _number(value)
+    return n if n is not None and n >= 0 else None
+
+
+def _currency(value) -> str:
+    code = value.strip().upper() if isinstance(value, str) else ""
+    return code if len(code) == 3 and code.isascii() and code.isalpha() else "USD"
+
+
+def extra_usage(raw) -> dict | None:
+    """Pay-as-you-go credits beyond the plan: {enabled, used, limit, pct, currency}, or None.
+
+    used and limit are in major units (dollars, not cents); pct is 0-100. Lenient like
+    model_limits(): unknown or bad values become None.
+    """
+    e = raw.get("extra_usage") if isinstance(raw, dict) else None
+    if not isinstance(e, dict):
+        return None
+    currency = _currency(e.get("currency"))
+    scale = 10 ** CURRENCY_DECIMALS.get(currency, 2)
+    used, limit = _amount(e.get("used_credits")), _amount(e.get("monthly_limit"))
+    used = used / scale if used is not None else None
+    limit = limit / scale if limit is not None else None
+    pct = _amount(e.get("utilization"))
+    if pct is None and used is not None and limit:
+        pct = used / limit * 100
+    return {"enabled": e.get("is_enabled") is True, "used": used, "limit": limit, "pct": pct,
+            "currency": currency}
