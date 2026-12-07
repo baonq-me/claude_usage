@@ -5,6 +5,7 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | Variable | Default | Notes |
 |---|---|---|
 | `CLAUDE_SCOPES` | `user:profile` | The only scope needed. Don't add others |
+| `CLAUDE_MODEL_LIMITS` | `Fable` | Per-model weekly limits to show. A comma list of model names, matched case-insensitively at the start of the name (`Fable` also matches "Fable 5"). `*` shows all of them, empty shows none |
 | `CLAUDE_FULL_SIGN_IN_LINK` | unset | `1` prints the long sign-in link instead of the short one |
 | `CLAUDE_AI_ORIGIN` | `https://claude.ai` | Host of the short sign-in link |
 | `CLAUDE_AUTHORIZE_URL` | `https://claude.com/cai/oauth/authorize` | Long-link login page. Older: `https://claude.ai/oauth/authorize`. Overriding it turns off the short link |

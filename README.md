@@ -1,6 +1,6 @@
 # claude_usage
 
-A small command-line tool that shows how much of your Claude subscription limit is left, for both the 5-hour and the 7-day windows.
+A small command-line tool that shows how much of your Claude subscription limit is left: the 5-hour and 7-day windows, plus the Fable weekly limit, each with its reset time.
 
 ## Why
 
@@ -39,12 +39,16 @@ python -m claude_usage
      7-day   ███████████████████████████░░░  91.0% used    9.0% left
              resets Thu 10 Dec 15:00 (in 4d 2h)
 
+     Fable   ████████████░░░░░░░░░░░░░░░░░░  40.0% used   60.0% left
+     weekly  resets Sat 12 Dec 09:00 (in 5d 20h)
+
      login again by Tue 05 Jan 2027 12:46 (in 29d 23h)
      updated 12:30:05 · next update in 4m 58s
      [r] update now   [q] quit
    ```
 
    - It updates every 5 minutes. Press `r` to update now and `q` to quit.
+   - The Fable row appears only when your plan reports a Fable weekly limit. Set `CLAUDE_MODEL_LIMITS` to show other models' weekly limits too.
    - "login again by" shows when the sign-in expires. After that, restart the program.
    - On a bad network it keeps the last numbers on screen and retries by itself, and keys keep working.
 
@@ -60,7 +64,7 @@ Without a terminal, it reads the code from stdin and prints one line per update.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest   # 231 tests in unit/, integration/ and network/, about 14 s, no internet
+pytest   # 280 tests in unit/, integration/ and network/, about 15 s, no internet
 ```
 
 ## Docs

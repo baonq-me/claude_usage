@@ -8,6 +8,7 @@
 |---|---|
 | `5-hour`, `7-day` bars | Percent of the window used. Yellow at 70% or more, red at 90% or more |
 | `resets …` | When the window resets, in local time, with a countdown |
+| `Fable` bar + `weekly resets …` | The Fable weekly limit and when it resets. Hidden when the server reports none. Other models can be added with `CLAUDE_MODEL_LIMITS` (see [configuration.md](configuration.md)) |
 | `login again by …` | When the refresh token expires. After that, restart the program to sign in again. See [oauth.md](oauth.md#when-you-must-log-in-again). Red when less than 3 days are left |
 | `updated … · next update in …` | Time of the last successful update and a countdown to the next one |
 | `retrying in … (N failed in a row)` | Shown instead of `next update in` after failed updates |

@@ -55,6 +55,24 @@ The tool falls back to the long link when `CLAUDE_FULL_SIGN_IN_LINK=1` is set or
 
 The usage response has `five_hour` and `seven_day` objects, each with `utilization` (0–100) and `resets_at`. Either can be `null`.
 
+### Per-model weekly limits (Fable)
+
+These are not top-level fields. They come in a `limits[]` array, which is how Claude Code 2.1.337 reads them:
+
+```json
+"limits": [
+  { "kind": "weekly_scoped", "group": "…", "percent": 40.0, "percent_precise": 40.17,
+    "resets_at": "2026-12-12T02:00:00Z", "severity": "…", "is_active": true,
+    "scope": { "model": { "display_name": "Fable" } } }
+]
+```
+
+- Only rows with `kind == "weekly_scoped"` and a `scope.model.display_name` are used. The name must start with an entry in `CLAUDE_MODEL_LIMITS` (default `Fable`), like Claude Code's `/^fable\b/i` and its allowlist.
+- `percent_precise` is used when it is a number, otherwise `percent`.
+- `resets_at` may be an ISO string or Unix seconds. Both are turned into ISO.
+- Malformed rows are skipped, and the rest of the update still works. With no `limits[]`, there is simply no Fable row.
+- The summary key is the model name plus `_7d`, e.g. `fable_7d`. `--once --raw` prints the full response, including `limits[]`.
+
 ## Tokens: memory only
 
 - Tokens and the pending PKCE verifier are kept in memory (`claude_usage/store.py`). Nothing is written to disk. When the process exits they are gone, and the next run signs in again.
