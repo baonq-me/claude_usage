@@ -23,6 +23,7 @@
 - All HTTP goes through `net.py`, never `requests` directly, so timeouts and retries apply everywhere.
 - Refresh tokens can rotate, so replace the stored record right after every refresh.
 - The endpoints are unofficial. Keep hosts and scopes overridable through environment variables, not hard-coded at call sites.
+- `docs/anthropic-apis.md` records every Anthropic endpoint the repo calls. Update it in the same change whenever a call is added, removed or changed, including its "checked live" table.
 - Commit messages must not mention Claude.
 - Every folder has a `README.md`. Documentation goes in `docs/` as Markdown. Keep `README.md` short: what this is, why it exists, how to use it.
 - Changelog: one file per day in `changelog/YYYY-MM-DD.md`. Add each change under that day's Added/Changed/Fixed sections.

@@ -70,6 +70,7 @@ pytest   # 706 tests in unit/, integration/ and network/, about 32 s, no interne
 
 ## Docs
 
+- [Anthropic APIs used](docs/anthropic-apis.md): every endpoint this tool calls, and what is known about it
 - [Console](docs/console.md): the three layouts, keys and mouse, how it follows htop, output without a terminal
 - [Sign-in and tokens](docs/oauth.md): the sign-in flow, why the client ID is fixed, scope, short link format, in-memory tokens, when you must log in again
 - [Configuration](docs/configuration.md): environment variables
