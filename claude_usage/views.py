@@ -17,7 +17,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from . import tui
+from . import config, profile, tui, usage
 
 LAYOUTS = ("htop", "compact", "line")
 HISTORY_MAX = 288  # 24 h of 5-minute updates
@@ -147,6 +147,14 @@ class State:
     held: bool = False
     tokens: dict | None = None
     now: float = field(default_factory=time.time)
+    # account and session (htop's right-hand text meters)
+    profile: dict | None = None        # profile.summarize(): name, email, plan, tier, org
+    profile_error: str | None = None
+    extra: dict | None = None          # usage.extra_usage(): enabled, used, limit, pct, currency
+    ok_count: int = 0
+    fail_count: int = 0
+    started_at: float | None = None
+    show_email: bool = False
 
 
 @dataclass
@@ -234,6 +242,145 @@ def schedule_part(state: State, st: Style, short: bool = False) -> str:
 
 # --- layouts ---------------------------------------------------------------------------------------
 
+# --- htop-style text meters (right column) ---------------------------------------------------------
+
+WIDE = 96  # from this width the header has two columns, like htop; below it the text meters stack
+SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "AUD": "A$", "CAD": "C$"}
+
+
+def money(amount: float, currency: str) -> str:
+    decimals = usage.CURRENCY_DECIMALS.get(currency, 2)
+    number = f"{amount:,.{decimals}f}"
+    sym = SYMBOLS.get(currency)
+    return f"{sym}{number}" if sym else f"{number} {currency}"
+
+
+def meter_account(state: State, st: Style) -> str | None:
+    p = state.profile
+    if p is None:
+        return st.dim("unavailable") if state.profile_error else st.dim("…")
+    email = p.get("email") if state.show_email else profile.mask_email(p.get("email"))
+    parts = [st.bold(p["name"]) if p.get("name") else None, st.dim(email) if email else None]
+    return " ".join(x for x in parts if x) or st.dim("unknown")
+
+
+def meter_plan(state: State, st: Style) -> str | None:
+    p = state.profile
+    if p is None:
+        return None
+    parts = [st.bold(p["plan"]) if p.get("plan") else None, p.get("org")]
+    return " · ".join(x for x in parts if x) or None
+
+
+def meter_extra(state: State, st: Style) -> str | None:
+    e = state.extra
+    if e is None:
+        return None
+    if not e.get("enabled"):
+        return st.dim("off")
+    cur = e.get("currency") or "USD"
+    used, limit, pct = e.get("used"), e.get("limit"), e.get("pct")
+    if used is None:
+        return "on"
+    text = st.bold(money(used, cur))
+    if limit is not None:
+        text += f" of {money(limit, cur)}"
+    if pct is not None:
+        text += f" ({st.level(pct, f'{pct:.0f}%')})"
+    return text
+
+
+def meter_signin(state: State, st: Style) -> str | None:
+    t = state.tokens
+    if not t:
+        return None
+    at = t.get("relogin_at")
+    if not at:
+        login = "?"
+    elif at <= state.now:
+        return st.red("expired · restart to sign in")
+    else:
+        left = short_span(at - state.now)
+        login = st.red(left) if at - state.now < 3 * 86400 else st.bold(left)
+    text = f"{login} left"
+    exp = t.get("expires_at")
+    if isinstance(exp, (int, float)):
+        text += f" · token refresh {short_span(exp - config.REFRESH_MARGIN_S - state.now)}"
+    return text
+
+
+def meter_updates(state: State, st: Style) -> str:
+    counts = f"{st.bold(str(state.ok_count))} ok · " + (st.red(str(state.fail_count)) if state.fail_count else "0") + " failed"
+    wait = short_span(state.next_at - state.now)
+    if state.fetching:
+        tail = st.cyan("updating…")
+    elif state.held:
+        tail = st.yellow(f"rate limited, next {wait}")
+    elif state.failures:
+        reason = short_reason(state.error)
+        tail = st.red(f"retry {wait}" + (f": {reason}" if reason else ""))
+    else:
+        tail = f"next {st.bold(wait)}"
+    return f"{counts} · {tail}"
+
+
+def meter_uptime(state: State, st: Style) -> str | None:
+    return st.bold(short_span(state.now - state.started_at)) if state.started_at else None
+
+
+def text_meters(state: State, st: Style) -> list[tuple[str, str]]:
+    """(label, value) pairs in htop's right-column order; meters with nothing to say are left out."""
+    rows = [("Account", meter_account(state, st)), ("Plan", meter_plan(state, st)),
+            ("Extra usage", meter_extra(state, st)), ("Sign-in", meter_signin(state, st)),
+            ("Updates", meter_updates(state, st)), ("Uptime", meter_uptime(state, st))]
+    return [(label, value) for label, value in rows if value]
+
+
+def _text_meter(label: str, value: str, st: Style) -> str:
+    return f"{st.cyan(label + ':')} {value}"
+
+
+def header(state: State, width: int, st: Style) -> list[str]:
+    """htop header: bar meters on the left, text meters on the right (stacked when narrow)."""
+    texts = [_text_meter(l, v, st) for l, v in text_meters(state, st)]
+    if width >= WIDE:
+        left_w = width // 2
+        right_w = width - left_w - 1
+        bars = bar_meters(state, left_w, st)
+        rows = max(len(bars), len(texts))
+        bars += [""] * (rows - len(bars))
+        texts += [""] * (rows - len(texts))
+        return [tui.fit(b, left_w) + " " + tui.fit(t, right_w).rstrip() for b, t in zip(bars, texts)]
+    lines = bar_meters(state, width, st)
+    i = 0
+    while i < len(texts):  # two short meters per row where they fit
+        a = " " + texts[i]
+        if i + 1 < len(texts) and tui.visible_len(a) + 2 + tui.visible_len(texts[i + 1]) <= width:
+            lines.append(a + "  " + texts[i + 1])
+            i += 2
+        else:
+            lines.append(a)
+            i += 1
+    return lines
+
+
+def bar_meters(state: State, width: int, st: Style) -> list[str]:
+    summary = state.summary or {}
+    if not summary:
+        return [st.dim(" waiting for first update…")]
+    lw = max([6] + [len(_label(k, w)) for k, w in summary.items()])
+    return [_meter(_label(k, w), lw, w["used"], f"{w['used']:.1f}% {until(w['resets_at'], state.now)}", width, st)
+            for k, w in summary.items()]
+
+
+def account_line(state: State, st: Style) -> str | None:
+    """Compact layout's top line: name · plan · org (never the email)."""
+    p = state.profile or {}
+    parts = [st.bold(p["name"]) if p.get("name") else None, p.get("plan"), p.get("org")]
+    parts = [x for x in parts if x]
+    return " · ".join(parts) if parts else None
+
+
 def _meter(label: str, lw: int, used: float, text: str, width: int, st: Style) -> str:
     """htop meter: ' 5-hour [||||||||        24.0% 6h59m]' sized to `width`."""
     inner = width - (1 + lw + 1 + 2)
@@ -248,18 +395,7 @@ def _meter(label: str, lw: int, used: float, text: str, width: int, st: Style) -
 
 def render_htop(state: State, history: History, panel: tui.Panel, width: int, height: int,
                 st: Style, show_help: bool = False) -> list[str]:
-    lines = []
-    summary = state.summary or {}
-    labels = [_label(k, w) for k, w in summary.items()]
-    lw = max([6] + [len(x) for x in labels])
-    if not summary:
-        lines.append(st.dim(" waiting for first update…"))
-    for key, w in summary.items():
-        text = f"{w['used']:.1f}% {until(w['resets_at'], state.now)}"
-        lines.append(_meter(_label(key, w), lw, w["used"], text, width, st))
-    updated = dt.datetime.fromtimestamp(state.last_ok).strftime("%H:%M:%S") if state.last_ok else "never"
-    parts = [p for p in (login_part(state, st), f"{st.cyan('Updated')} {updated}", schedule_part(state, st)) if p]
-    lines.append(" " + "  ".join(parts))
+    lines = header(state, width, st)
 
     room = height - len(lines) - 1  # rows left for the panel, keeping the function bar
     if room >= 1:
@@ -284,7 +420,10 @@ def render_compact(state: State, width: int, height: int, st: Style) -> list[str
     summary = state.summary or {}
     lw = max([6] + [len(_label(k, w)) for k, w in summary.items()])
     bar_w = 16
-    lines = [] if summary else [st.dim("waiting for first update…")]
+    top = account_line(state, st)
+    lines = [top] if top else []
+    if not summary:
+        lines.append(st.dim("waiting for first update…"))
     for key, w in summary.items():
         filled = round(bar_w * min(max(w["used"], 0.0), 100.0) / 100)
         bar = st.level(w["used"], "█" * filled) + st.dim("░" * (bar_w - filled))

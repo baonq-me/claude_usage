@@ -9,7 +9,7 @@ import sys
 
 import requests
 
-from . import config, console, oauth, usage, views
+from . import config, console, oauth, profile, usage, views
 
 MAX_CODE_ATTEMPTS = 3
 
@@ -31,6 +31,14 @@ def login(read=input, out=print) -> dict:
     raise oauth.AuthError("sign-in failed")
 
 
+def _plan() -> str | None:
+    """The account's plan name, or None. A failed profile read never fails --once."""
+    try:
+        return profile.summarize(profile.fetch_raw()).get("plan")
+    except (oauth.AuthError, requests.RequestException, ValueError):
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="claude_usage",
@@ -41,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
                    help=f"seconds between console updates (default {config.POLL_INTERVAL_S})")
     p.add_argument("--layout", choices=views.LAYOUTS, default=config.LAYOUT,
                    help="starting console layout; F2 or l cycles htop -> compact -> line (default %(default)s)")
+    p.add_argument("--show-email", action="store_true", default=config.SHOW_EMAIL,
+                   help="show the full account email in the console header (masked by default)")
     p.add_argument("--no-mouse", action="store_true", default=not config.MOUSE,
                    help="don't capture the mouse (keeps normal text selection; the wheel won't scroll)")
     a = p.parse_args(argv)
@@ -50,13 +60,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         login()
         if not a.once:
-            return console.run(a.interval, layout=a.layout, mouse=not a.no_mouse)
+            return console.run(a.interval, layout=a.layout, mouse=not a.no_mouse, show_email=a.show_email)
         raw = usage.fetch_raw()
         if a.raw:
             print(json.dumps(raw, indent=2))
         else:
             for name, w in usage.summarize(raw).items():
                 print(f"{name:10} used {w['used']:5.1f}%  left {w['left']:5.1f}%  resets {w['resets_at']}")
+            plan = _plan()
+            if plan:  # the plan only: --once output may be logged, so no name or email
+                print(f"{'plan':10} {plan}")
     except (oauth.AuthError, requests.RequestException, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

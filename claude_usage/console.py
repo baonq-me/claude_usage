@@ -17,15 +17,16 @@ import time
 
 import requests
 
-from . import config, oauth, store, tui, usage, views
+from . import config, oauth, profile, store, tui, usage, views
 
 LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
 
 
 def _fetch() -> tuple:
-    """(data, None) on success, (None, error) on failure, (None, error, hold_s) when rate limited."""
+    """(data, None, None, extra) on success, (None, error) on failure, (None, error, hold_s) when rate limited."""
     try:
-        return usage.summarize(usage.fetch_raw()), None
+        raw = usage.fetch_raw()
+        return usage.summarize(raw), None, None, usage.extra_usage(raw)
     except usage.RateLimited as e:
         return None, str(e), e.hold_s
     except (oauth.AuthError, requests.RequestException, ValueError) as e:
@@ -53,17 +54,24 @@ class Poller:
         self.failures = 0
         self.next_at = 0.0
         self.held_until: float | None = None  # set after a 429: no request before this
+        self.extra: dict | None = None  # latest extra_usage (overage spend), if the server reports it
+        self.ok_count = 0
+        self.fail_count = 0
 
     def due(self) -> bool:
         return self.clock() >= self.next_at
 
-    def apply(self, new: dict | None, error: str | None, hold_s: float | None = None) -> None:
+    def apply(self, new: dict | None, error: str | None, hold_s: float | None = None,
+              extra: dict | None = None) -> None:
         now = self.clock()
         self.held_until = None
         if new is not None:
             self.summary, self.last_ok, self.error, self.failures = new, now, None, 0
+            self.extra = extra
+            self.ok_count += 1
         else:  # keep the last good numbers; try again sooner
             self.error, self.failures = views.clean_message(error) or "update failed", self.failures + 1
+            self.fail_count += 1
         self.next_at = now + retry_delay(self.failures, self.interval)
         if hold_s:  # rate limited: wait exactly as long as the server asked, no fast retries
             self.next_at = self.held_until = now + hold_s
@@ -75,6 +83,53 @@ class Poller:
         """Update at once, unless a rate-limit hold is still running."""
         if self.held_until is None or self.clock() >= self.held_until:
             self.next_at = 0.0
+
+
+def _fetch_profile() -> tuple:
+    """(summary, None) on success, (None, error) on failure, (None, error, hold_s) when rate limited."""
+    try:
+        return profile.summarize(profile.fetch_raw()), None
+    except usage.RateLimited as e:
+        return None, str(e), e.hold_s
+    except Exception as e:  # noqa: BLE001 - the profile is optional; nothing about it may stop the console
+        return None, f"{type(e).__name__}: {e}" if not isinstance(e, (oauth.AuthError, requests.RequestException)) else str(e)
+
+
+class ProfilePoller:
+    """When to (re)read the account profile: after the first usage update, then every 24 h like
+    Claude Code. A failure only marks the account as unavailable and is retried gently
+    (15 min, doubling, up to 24 h); it never blocks usage updates."""
+
+    RETRY_MIN_S = 900.0
+
+    def __init__(self, fetch=None, clock=time.time, refresh_s: float | None = None):
+        self.fetch = fetch or (lambda: _fetch_profile())
+        self.clock = clock
+        self.refresh_s = config.PROFILE_REFRESH_S if refresh_s is None else refresh_s
+        self.summary: dict | None = None
+        self.error: str | None = None
+        self.failures = 0
+        self.next_at: float | None = None  # None until armed by the first usage update
+
+    def arm(self) -> None:
+        if self.next_at is None:
+            self.next_at = self.clock()
+
+    def due(self) -> bool:
+        return self.next_at is not None and self.clock() >= self.next_at
+
+    def apply(self, summary: dict | None, error: str | None, hold_s: float | None = None) -> None:
+        now = self.clock()
+        if summary is not None:
+            self.summary, self.error, self.failures = summary, None, 0
+            self.next_at = now + self.refresh_s
+            return
+        self.error, self.failures = views.clean_message(error) or "profile unavailable", self.failures + 1
+        wait = min(self.refresh_s, self.RETRY_MIN_S * 2 ** (self.failures - 1))
+        self.next_at = now + max(wait, hold_s or 0)
+
+    def poll(self) -> None:
+        self.apply(*self.fetch())
 
 
 def _label(key: str, w: dict) -> str:
@@ -112,9 +167,16 @@ def relogin_text(tokens: dict | None, now: float) -> str | None:
 
 
 def _run_plain(interval: int) -> None:
+    """One log line per update. Logs often end up on disk, so the only account detail is the
+    plan name: never the person's name or email."""
     poller = Poller(interval)
+    prof = ProfilePoller()
     while True:
         poller.poll()
+        if poller.error is None:
+            prof.arm()
+        if prof.due():
+            prof.poll()
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
         if poller.error:
             wait = _fmt_span(poller.next_at - time.time())
@@ -123,7 +185,9 @@ def _run_plain(interval: int) -> None:
             parts = [f"{_label(k, w)}{' 7-day' if w.get('weekly') else ''} {w['used']:.1f}% used "
                      f"(resets {w['resets_at']})" for k, w in poller.summary.items()]
             relogin = relogin_text(_login_status(), time.time())
-            print(f"{stamp} " + " | ".join(parts + ([relogin] if relogin else [])), flush=True)
+            plan = (prof.summary or {}).get("plan")
+            extra = ([f"plan {plan}"] if plan else []) + ([relogin] if relogin else [])
+            print(f"{stamp} " + " | ".join(parts + extra), flush=True)
         time.sleep(max(0.0, poller.next_at - time.time()))
 
 
@@ -149,13 +213,18 @@ MOUSE_ON = "\x1b[?1000h\x1b[?1006h"
 MOUSE_OFF = "\x1b[?1006l\x1b[?1000l"
 
 
-def _state(poller: Poller, fetching: bool, tokens: dict | None) -> views.State:
+def _state(poller: Poller, fetching: bool, tokens: dict | None, prof: "ProfilePoller | None" = None,
+           started_at: float | None = None, show_email: bool = False) -> views.State:
     return views.State(summary=poller.summary, error=poller.error, last_ok=poller.last_ok,
                        next_at=poller.next_at, fetching=fetching, failures=poller.failures,
-                       held=poller.held_until is not None, tokens=tokens, now=time.time())
+                       held=poller.held_until is not None, tokens=tokens, now=time.time(),
+                       profile=prof.summary if prof else None, profile_error=prof.error if prof else None,
+                       extra=poller.extra, ok_count=poller.ok_count, fail_count=poller.fail_count,
+                       started_at=started_at, show_email=show_email)
 
 
-def run(interval: int, layout: str | None = None, mouse: bool | None = None) -> int:
+def run(interval: int, layout: str | None = None, mouse: bool | None = None,
+        show_email: bool | None = None) -> int:
     """Live view. With a terminal: full-screen htop-style TUI. Without: one log line per update."""
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         try:
@@ -166,6 +235,10 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None) -> 
 
     layout = layout or config.LAYOUT
     mouse = config.MOUSE if mouse is None else mouse
+    show_email = config.SHOW_EMAIL if show_email is None else show_email
+    started_at = time.time()
+    prof = ProfilePoller()
+    prof_worker: _Worker | None = None
     st = views.Style(enabled="NO_COLOR" not in os.environ)
     poller = Poller(interval)
     history = views.History()
@@ -188,11 +261,17 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None) -> 
                                    held=poller.held_until is not None)
                     tokens = _login_status()  # a fetch may have refreshed (and replaced) tokens
                     worker = None
+                    prof.arm()  # first profile read right after the first usage update
+                if prof_worker is None and prof.due():
+                    prof_worker = _Worker(prof.fetch)
+                if prof_worker is not None and prof_worker.done():
+                    prof.apply(*prof_worker.result)
+                    prof_worker = None
                 if term.resized:
                     term.resized = False
                     screen.invalidate()
                 width, height = term.size()
-                state = _state(poller, worker is not None, tokens)
+                state = _state(poller, worker is not None, tokens, prof, started_at, show_email)
                 screen.draw(views.render(layout, state, history, panel, width, height, st, show_help),
                             width, height)
 
