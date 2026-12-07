@@ -8,11 +8,15 @@ There are three layouts. `F2` or `l`, or a click on `F2Layout`, moves to the nex
 
 ### htop (default)
 
+The header is organized like htop's. Bar meters (usage windows) are in the left half, and text meters (account and session) are in the right half, with cyan labels and bold values. Below 96 columns, the text meters move under the bars, and two short ones share a row when they fit.
+
 ```
- 5-hour [||||||||||||                          24.0% 6h59m]
- 7-day  [|||||||||||||||||||||||||||||||||||||| 91.0% 2d16h]
- Fable  [||||||||||||||||||||                   40.0% 4d10h]
- Login 28d23h  Updated 22:16:39  Next 4m56s
+ 5-hour [|||||||||||                   24.0% 6h59m] Account: Alex Tran a•••@example.com
+ 7-day  [|||||||||||||||||||||||||||||| 91.0% 2d16h] Plan: Max 20x · Example Co
+ Fable  [||||||||||||||||              40.0% 4d10h] Extra usage: $12.40 of $50.00 (25%)
+                                                    Sign-in: 28d23h left · token refresh 51m
+                                                    Updates: 27 ok · 1 failed · next 4m56s
+                                                    Uptime: 2h13m
  TIME     5-HOUR  7-DAY  FABLE  EVENT
  22:16:39   24.0   91.0   40.0  ok
  22:11:39   24.0   91.0   40.0  ok
@@ -22,8 +26,13 @@ F1Help  F2LayoutF5UpdateF9Clear F10Quit
 
 | Part | Meaning |
 |---|---|
-| Meters | One row per window: a bar of % used, the % used, and the countdown to its reset. Green, then yellow at 70%, red at 90%. The bars grow with the terminal width. `Fable` is the Fable weekly limit, hidden when the server reports none. Add other models with `CLAUDE_MODEL_LIMITS` |
-| Status row | `Login` is the time left until you must sign in again (red under 3 days). `Updated` is the last successful update. `Next` is the countdown to the next one. It becomes `Updating…`, `Retry … (N× failed): reason` or `Rate limited · next …` when that applies |
+| Bar meters (left) | One row per window: a bar of % used, the % used, and the countdown to its reset. Green, then yellow at 70%, red at 90%. `Fable` is the Fable weekly limit, hidden when the server reports none. Add other models with `CLAUDE_MODEL_LIMITS` |
+| `Account:` | Display name (or full name) and email, masked as `a•••@example.com` unless `--show-email`. `…` while loading, `unavailable` if the profile can't be read |
+| `Plan:` | Plan (e.g. `Max 20x`, or Max/Pro/Team/Enterprise from the organization type) · organization name |
+| `Extra usage:` | Overage spend this billing period, e.g. `$12.40 of $50.00 (25%)`, or `off`. Shown only when the server reports it |
+| `Sign-in:` | Time left until you must sign in again (red under 3 days) · when the access token is next refreshed |
+| `Updates:` | Successful and failed updates so far · `next …`, or `updating…`, `retry …: reason`, `rate limited, next …` |
+| `Uptime:` | How long this session has run, like htop's Uptime |
 | History panel | One row per update or event, newest first: errors, retries, rate limits. It uses the rows left over below the meters. **The mouse wheel scrolls it** (3 rows per notch), and so do ↑ ↓, PgUp PgDn and Home End. It keeps the last 288 rows (24 h at 5 min) in memory only, never on disk |
 | Function bar | `F1` help, `F2` layout, `F5` update, `F9` clear history, `F10` quit. Each label can be clicked |
 
@@ -36,7 +45,7 @@ Fable  ██████░░░░░░░░░░  40% │  4d10h  Sat 09:
 22:16 · ↻4m56s · login 28d23h · r q l
 ```
 
-One line per window: the bar, % used, the countdown and the reset time (a date when it is more than 6 days away). The footer has the last update, the next update (`!retry …`, `rate limited …` or `updating…` when that applies), the sign-in time left, and the keys.
+A first line with name · plan · organization (no email; left out when the profile is unknown), then one line per window: the bar, % used, the countdown and the reset time (a date when it is more than 6 days away). The footer has the last update, the next update (`!retry …`, `rate limited …` or `updating…` when that applies), the sign-in time left, and the keys.
 
 ### line
 
@@ -92,6 +101,7 @@ The code is in `claude_usage/tui.py` (terminal engine) and `claude_usage/views.p
 - `--interval N`: seconds between updates. The default is 300, or `CLAUDE_USAGE_INTERVAL`.
 - `--layout htop|compact|line`: the starting layout. The default is `htop`, or `CLAUDE_USAGE_LAYOUT`.
 - `--no-mouse`: don't capture the mouse.
+- `--show-email`: show the full email in the header instead of `a•••@example.com`.
 - `NO_COLOR=1`: turn colours off.
 
 ## Without a terminal
@@ -103,3 +113,15 @@ When stdin or stdout is not a terminal, the tool prints one line per update and 
 ```
 
 Tokens are in memory only. If the program stops, or the refresh token expires, the next run starts with a new sign-in.
+
+## Account info and privacy
+
+- **Where it comes from:** the profile is read from `GET /api/oauth/profile` with the same `user:profile` token as usage. No new permission is needed.
+- **When it's read:** once right after the first usage update, then every 24 h, like Claude Code.
+- **If the read fails:** only the header shows `Account: unavailable`, and it is retried after 15 min, 30 min, and so on up to 24 h. Usage keeps updating.
+- **Where it's kept:** the name, email and organization are held in memory only.
+- **Where it's shown:** only in the full-screen view.
+  - The no-terminal log line and `--once` include the plan name only (`plan Max 20x`), because those outputs often end up in log files on disk.
+  - The email is masked unless `--show-email` (or `CLAUDE_USAGE_SHOW_EMAIL=1`) is set.
+- **Error text:** profile errors never include the server's response body.
+

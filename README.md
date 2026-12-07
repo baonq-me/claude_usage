@@ -31,16 +31,20 @@ python -m claude_usage
 3. The live console opens, laid out like htop:
 
    ```
-    5-hour [||||||||||||                          24.0% 6h59m]
-    7-day  [|||||||||||||||||||||||||||||||||||||| 91.0% 2d16h]
-    Fable  [||||||||||||||||||||                   40.0% 4d10h]
-    Login 28d23h  Updated 22:16:39  Next 4m56s
+    5-hour [|||||||||||                   24.0% 6h59m] Account: Alex Tran a•••@example.com
+    7-day  [|||||||||||||||||||||||||||||| 91.0% 2d16h] Plan: Max 20x · Example Co
+    Fable  [||||||||||||||||              40.0% 4d10h] Extra usage: $12.40 of $50.00 (25%)
+                                                       Sign-in: 28d23h left · token refresh 51m
+                                                       Updates: 27 ok · 1 failed · next 4m56s
+                                                       Uptime: 2h13m
     TIME     5-HOUR  7-DAY  FABLE  EVENT
     22:16:39   24.0   91.0   40.0  ok
     22:06:39      -      -      -  refused · retry 15s
    F1Help  F2LayoutF5UpdateF9Clear F10Quit
    ```
 
+   - Like htop's header: usage bars on the left, and on the right who is signed in, the plan, extra-usage spend, sign-in time left, update counts and uptime. Below 96 columns the right side moves under the bars.
+   - The email is masked unless you pass `--show-email`. Your name and email appear only on this screen, never in `--once` or log output.
    - Meters show each window's use and the countdown to its reset. The Fable row appears only when your plan reports a Fable weekly limit.
    - The history below them scrolls with the **mouse wheel**. The function keys can be pressed or clicked.
    - `F2` (or `l`) cycles the layout: htop → compact (4 lines) → line (1 line).
@@ -53,6 +57,7 @@ python -m claude_usage
 | `--interval N` | Seconds between console updates (default 300) |
 | `--layout htop\|compact\|line` | Starting layout (default `htop`) |
 | `--no-mouse` | Don't capture the mouse (normal text selection) |
+| `--show-email` | Show the full account email in the header (masked by default) |
 
 Without a terminal, it reads the code from stdin and prints one line per update.
 
@@ -60,7 +65,7 @@ Without a terminal, it reads the code from stdin and prints one line per update.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest   # 517 tests in unit/, integration/ and network/, about 22 s, no internet
+pytest   # 706 tests in unit/, integration/ and network/, about 32 s, no internet
 ```
 
 ## Docs

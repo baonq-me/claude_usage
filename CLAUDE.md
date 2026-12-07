@@ -6,6 +6,7 @@
   - `config.py`: constants and environment variable overrides
   - `oauth.py`: login URL, code exchange, token refresh
   - `net.py`: HTTP with timeouts and retry/backoff on transient network failures
+  - `profile.py`: account profile (name, email, plan, org) from `/api/oauth/profile`; email masking
   - `usage.py`: fetches and summarizes usage (5-hour, 7-day, and per-model weekly limits such as Fable from `limits[]`)
   - `store.py`: in-memory secret store (never writes to disk)
   - `console.py`: update loop (Poller, background fetch) driving the live view; one line per update without a terminal
@@ -17,6 +18,7 @@
 - Use Python with the venv in `.venv` (`source .venv/bin/activate`). Add dependencies to `requirements.txt`.
 - Scope is usage-only. Never add the `user:inference` scope, and never call model or inference endpoints.
 - Secrets (tokens, PKCE verifier) live in memory only. Never write them to disk, files, caches or logs. This project is a demonstration of reading usage.
+- Personal data (account name, email, organization) is shown only in the full-screen console, never in `--once` or no-terminal output, and the email is masked unless `--show-email`.
 - Tests never touch the network. Use mocks, the fake local server, or `tests/support/fault_proxy.py` for bad-network cases.
 - All HTTP goes through `net.py`, never `requests` directly, so timeouts and retries apply everywhere.
 - Refresh tokens can rotate, so replace the stored record right after every refresh.

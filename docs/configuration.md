@@ -11,6 +11,7 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | `CLAUDE_AUTHORIZE_URL` | `https://claude.com/cai/oauth/authorize` | Long-link login page. Older: `https://claude.ai/oauth/authorize`. Overriding it turns off the short link |
 | `CLAUDE_TOKEN_URL` | `https://platform.claude.com/v1/oauth/token` | Older: `https://console.anthropic.com/v1/oauth/token` |
 | `CLAUDE_REDIRECT_URI` | `https://platform.claude.com/oauth/code/callback` | Must match the token host. Overriding it turns off the short link |
+| `CLAUDE_PROFILE_URL` | `https://api.anthropic.com/api/oauth/profile` | Account profile (name, email, plan, organization), read after the first update and every 24 h |
 | `CLAUDE_USAGE_URL` | `https://api.anthropic.com/api/oauth/usage` | Usage endpoint |
 | `CLAUDE_USAGE_INTERVAL` | `300` | Seconds between console updates |
 | `CLAUDE_CONNECT_TIMEOUT` | `5` | Seconds to wait for a connection |
@@ -22,6 +23,7 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | `CLAUDE_USAGE_LAYOUT` | `htop` | Starting console layout: `htop`, `compact` or `line`. `F2`/`l` cycles them while running |
 | `CLAUDE_USAGE_MOUSE` | `1` | `0` leaves the mouse alone (normal text selection, no wheel scrolling or clicks). Same as `--no-mouse` |
 | `CLAUDE_USAGE_WHEEL_ROWS` | `3` | History rows scrolled per mouse-wheel notch. htop uses 10, but this panel is shorter |
+| `CLAUDE_USAGE_SHOW_EMAIL` | `0` | `1` shows the full email in the console header instead of `a•••@example.com`. Same as `--show-email` |
 | `NO_COLOR` | unset | Any value turns console colours off |
 
 There is no setting for where tokens are stored, because they are never stored. They live in memory only.

@@ -55,6 +55,28 @@ The tool falls back to the long link when `CLAUDE_FULL_SIGN_IN_LINK=1` is set or
 
 The usage response has `five_hour` and `seven_day` objects, each with `utilization` (0–100) and `resets_at`. Either can be `null`.
 
+### Account profile
+
+`GET https://api.anthropic.com/api/oauth/profile` (overridable with `CLAUDE_PROFILE_URL`), with the same Bearer token and `anthropic-beta` header as usage. It needs only `user:profile`. Claude Code reads it this way and caches it for 24 h.
+
+```json
+{ "account": { "uuid": "…", "email": "…", "display_name": "…", "full_name": "…", "created_at": "…" },
+  "organization": { "uuid": "…", "name": "…", "organization_type": "claude_max", "plan_display_name": "Max 20x",
+                    "rate_limit_tier": "…", "billing_type": "…", "has_extra_usage_enabled": true } }
+```
+
+- **Name:** `display_name`, else `full_name`.
+- **Plan:** `plan_display_name` if it passes Claude Code's own check (letters, digits, spaces and `. + -`, at most 40 characters). Otherwise the `organization_type` map: `claude_max` → Max, `claude_pro` → Pro, `claude_team` → Team, `claude_enterprise` → Enterprise.
+- **Robustness:** every field is optional to us. Text is cleaned into one line and capped. A 401 refreshes and retries once, and a 429 holds off as usage does.
+- **Errors:** they never include the response body, because it holds personal data.
+
+### Extra usage
+
+The usage response may carry `extra_usage`: `is_enabled`, `used_credits`, `monthly_limit`, `utilization` and `currency`.
+
+- **Units:** amounts are in minor units of the currency, as Claude Code's schema says (cents for USD, none for JPY, three decimals for KWD). They are converted before display.
+- **Percent:** if `utilization` is missing, it is worked out from used / limit.
+
 ### Per-model weekly limits (Fable)
 
 These are not top-level fields. They come in a `limits[]` array, which is how Claude Code 2.1.337 reads them:
