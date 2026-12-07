@@ -63,7 +63,7 @@ class Poller:
         if new is not None:
             self.summary, self.last_ok, self.error, self.failures = new, now, None, 0
         else:  # keep the last good numbers; try again sooner
-            self.error, self.failures = error or "update failed", self.failures + 1
+            self.error, self.failures = views.clean_message(error) or "update failed", self.failures + 1
         self.next_at = now + retry_delay(self.failures, self.interval)
         if hold_s:  # rate limited: wait exactly as long as the server asked, no fast retries
             self.next_at = self.held_until = now + hold_s
@@ -145,6 +145,10 @@ class _Worker:
         return not self._thread.is_alive()
 
 
+MOUSE_ON = "\x1b[?1000h\x1b[?1006h"
+MOUSE_OFF = "\x1b[?1006l\x1b[?1000l"
+
+
 def _state(poller: Poller, fetching: bool, tokens: dict | None) -> views.State:
     return views.State(summary=poller.summary, error=poller.error, last_ok=poller.last_ok,
                        next_at=poller.next_at, fetching=fetching, failures=poller.failures,
@@ -173,6 +177,8 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None) -> 
     try:
         with tui.Terminal(mouse=mouse) as term:
             screen = tui.Screen(term.write)
+            if mouse and layout != "htop":
+                term.write(MOUSE_OFF)
             while True:
                 if worker is None and poller.due():
                     worker = _Worker(poller.fetch)
@@ -206,6 +212,8 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None) -> 
                         poller.update_now()
                     elif action == "layout":
                         layout = views.next_layout(layout)
+                        if mouse:  # the mouse only does something in htop; elsewhere keep text selection
+                            term.write(MOUSE_ON if layout == "htop" else MOUSE_OFF)
                         screen.invalidate()
                     elif action == "help" and layout == "htop":
                         show_help = True

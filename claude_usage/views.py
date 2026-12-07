@@ -13,6 +13,7 @@ The history is kept in memory only and holds usage numbers, never secrets.
 """
 import collections
 import datetime as dt
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -37,6 +38,26 @@ HELP = [
     " F1 ?       this help              click       function bar",
     " Shift-drag selects text while mouse mode is on · any key closes",
 ]
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;?<]*[ -/]*[@-~]|\x1b[@-_]")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
+MESSAGE_MAX = 200
+
+
+def clean_message(text, limit: int = MESSAGE_MAX) -> str:
+    """One display-safe line from any error text (e.g. a server's HTML error page).
+
+    Escape sequences and control characters are removed and whitespace runs become one
+    space, so a message can never break a screen row; long text is cut with an ellipsis.
+    """
+    text = _ANSI.sub(" ", str(text or ""))
+    text = " ".join(_CONTROL.sub(" ", text).split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def short_reason(error: str | None, limit: int = 32) -> str:
+    return clean_message(error, limit) if error else ""
 
 
 def next_layout(current: str) -> str:
@@ -150,7 +171,7 @@ class History:
                     self.columns.append((key, _label(key, w).upper()))
             self.entries.appendleft(Entry(at, {k: w["used"] for k, w in summary.items()}, "ok"))
         else:
-            self.entries.appendleft(Entry(at, {}, error or "update failed", "held" if held else "error"))
+            self.entries.appendleft(Entry(at, {}, clean_message(error) or "update failed", "held" if held else "error"))
 
     def clear(self) -> None:
         self.entries.clear()
@@ -204,7 +225,10 @@ def schedule_part(state: State, st: Style, short: bool = False) -> str:
     if state.held:
         return st.yellow(f"rate limited {wait}" if short else f"Rate limited · next {wait}")
     if state.failures:
-        return st.red(f"!retry {wait}" if short else f"Retry {wait} ({state.failures}× failed)")
+        reason = short_reason(state.error)
+        if short:
+            return st.red(f"!retry {wait}" + (f" · {reason}" if reason else ""))
+        return st.red(f"Retry {wait} ({state.failures}× failed)" + (f": {reason}" if reason else ""))
     return f"↻{wait}" if short else f"{st.cyan('Next')} {wait}"
 
 
