@@ -3,7 +3,7 @@
 ```bash
 source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest                      # everything: 280 tests, about 15 s
+pytest                      # everything: 508 tests, about 22 s
 pytest tests/unit           # one group
 ```
 

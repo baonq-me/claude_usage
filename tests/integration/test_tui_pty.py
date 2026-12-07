@@ -1,0 +1,239 @@
+"""The real full-screen console in a pseudo-terminal: mouse wheel, clicks, F2 cycle, resize, restore.
+
+The child process runs console.run() with a fake fetch (no network, no sign-in) and a history
+pre-filled with 40 rows, so there is something to scroll. Input is written to the pty master
+as the exact bytes a terminal sends (SGR mouse reports, F-key escapes).
+"""
+import fcntl
+import os
+import pty
+import re
+import select
+import signal
+import struct
+import subprocess
+import sys
+import termios
+import time
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX pty")
+
+REPO = Path(__file__).resolve().parents[2]
+ANSI = re.compile(rb"\x1b\[[0-9;?<]*[A-Za-z]|\x1b[()][A-Z0-9]")
+
+CHILD = r"""
+import sys, time
+sys.path.insert(0, {repo!r})
+from claude_usage import console, views
+
+SUMMARY = {{"five_hour": {{"used": 24.0, "left": 76.0, "resets_at": None, "label": "5-hour"}},
+           "seven_day": {{"used": 91.0, "left": 9.0, "resets_at": None, "label": "7-day"}}}}
+console._fetch = lambda: (SUMMARY, None)
+
+class Prefilled(views.History):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        for i in range(40):  # recorded oldest first: newest row "100.0" on top, "139.0" at the bottom
+            self.record(1_700_000_000 + i, {{"five_hour": dict(SUMMARY["five_hour"], used=139.0 - i)}}, None)
+
+views.History = Prefilled
+sys.exit(console.run(300, layout={layout!r}, mouse={mouse!r}))
+"""
+
+
+class App:
+    def __init__(self, tmp_path, cols=60, rows=20, layout="htop", mouse=True):
+        self.master, slave = pty.openpty()
+        self.resize(cols, rows, signal_child=False)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
+        env.update(NO_COLOR="1", TERM="xterm-256color")
+        self.proc = subprocess.Popen(
+            [sys.executable, "-c", CHILD.format(repo=str(REPO), layout=layout, mouse=mouse)],
+            stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path, env=env, start_new_session=True)
+        os.close(slave)
+        self.raw = b""
+
+    def resize(self, cols, rows, signal_child=True):
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        if signal_child:
+            os.kill(self.proc.pid, signal.SIGWINCH)
+
+    def pump(self, seconds=0.4):
+        end = time.monotonic() + seconds
+        start = len(self.raw)
+        while time.monotonic() < end:
+            if select.select([self.master], [], [], 0.05)[0]:
+                try:
+                    chunk = os.read(self.master, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                self.raw += chunk
+        return self.raw[start:]
+
+    def wait_for(self, needle: bytes, seconds=5.0) -> bytes:
+        start = len(self.raw)
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.pump(0.1)
+            if needle in ANSI.sub(b"", self.raw[start:]) or needle in self.raw[start:]:
+                return self.raw[start:]
+        raise AssertionError(f"{needle!r} not seen; last output: {self.raw[-600:]!r}")
+
+    def send(self, data: bytes):
+        os.write(self.master, data)
+
+    def finish(self, timeout=3):
+        """Wait for exit while still reading: on macOS, pty output not read before the
+        child exits is thrown away, which would lose the terminal-restore sequences."""
+        end = time.monotonic() + timeout
+        while self.proc.poll() is None and time.monotonic() < end:
+            self.pump(0.05)
+        self.pump(0.1)
+        return self.proc.wait(timeout=0.5)
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait(3)
+        os.close(self.master)
+
+
+@pytest.fixture
+def app_factory(tmp_path):
+    apps = []
+
+    def make(**kw):
+        a = App(tmp_path, **kw)
+        apps.append(a)
+        return a
+
+    yield make
+    for a in apps:
+        a.close()
+
+
+def numbers(chunk: bytes) -> set[float]:
+    return {float(x) for x in re.findall(rb"\b(1[0-3]\d\.0)\b", ANSI.sub(b" ", chunk))}
+
+
+def sgr(button: int, x: int, y: int, release: bool = False) -> bytes:
+    """An xterm SGR mouse report; x and y are 1-based as on the wire."""
+    return f"\x1b[<{button};{x};{y}{'m' if release else 'M'}".encode()
+
+
+def test_starts_full_screen_with_mouse_and_draws_htop(app_factory):
+    app = app_factory()
+    out = app.wait_for(b"F1Help")
+    assert b"\x1b[?1049h" in app.raw and b"\x1b[?25l" in app.raw     # alternate screen, cursor hidden
+    assert b"\x1b[?1000h" in app.raw and b"\x1b[?1006h" in app.raw   # SGR mouse on
+    text = ANSI.sub(b"", app.raw)
+    assert b"5-hour [" in text and b"24.0%" in text and b"TIME" in text
+
+
+def test_mouse_wheel_scrolls_history(app_factory):
+    """Newest row (100.0) is at the top; wheel down brings older rows (up to 139.0) into view."""
+    app = app_factory(rows=20)
+    app.wait_for(b"F1Help")
+    app.pump(0.5)
+    before = numbers(app.raw)
+    assert 100.0 in before and 139.0 not in before
+    app.send(sgr(65, 5, 10))  # wheel down one notch = 3 rows
+    after = numbers(app.pump(0.6))
+    assert after and max(after) == max(before) + 3
+    app.send(sgr(64, 5, 10) * 20)  # wheel up far past the top: clamped at the newest row
+    assert 100.0 in numbers(app.pump(0.6))
+
+
+def test_keyboard_scrolls_like_the_wheel(app_factory):
+    app = app_factory(rows=20)
+    app.wait_for(b"F1Help")
+    app.pump(0.4)
+    top = max(numbers(app.raw))
+    app.send(b"\x1b[6~")  # PgDn
+    assert max(numbers(app.pump(0.6))) > top
+    app.send(b"\x1b[F")   # End: the oldest row comes into view
+    assert 139.0 in numbers(app.pump(0.6))
+
+
+def test_click_on_f10_quit_exits_and_restores(app_factory):
+    app = app_factory(cols=60, rows=20)
+    app.wait_for(b"F10Quit")
+    x = len("F1Help  F2LayoutF5UpdateF9Clear ") + 2  # inside "F10Quit", 1-based
+    app.send(sgr(0, x, 20) + sgr(0, x, 20, release=True))
+    assert app.finish() == 0
+    tail = app.raw[app.raw.rfind(b"\x1b[?1049h"):]
+    for seq in (b"\x1b[?1000l", b"\x1b[?1006l", b"\x1b[?25h", b"\x1b[?1049l"):
+        assert seq in tail
+
+
+def test_f2_and_l_cycle_htop_compact_line(app_factory):
+    app = app_factory(cols=70, rows=20)
+    app.wait_for(b"F1Help")
+    app.send(b"\x1bOQ")                     # F2 -> compact
+    app.wait_for(b"r q l")
+    app.send(b"l")                          # -> line
+    app.wait_for("5h 24% ".encode())
+    x = len("F1Help  ") + 3
+    app.send(b"\x1bOQ")                     # -> back to htop
+    app.wait_for(b"F1Help")
+    app.send(sgr(0, x, 20, release=True))   # click "F2Layout" -> compact again
+    app.wait_for(b"r q l")
+
+
+def test_wheel_does_nothing_outside_htop(app_factory):
+    app = app_factory(layout="compact")
+    app.wait_for(b"r q l")
+    app.pump(0.3)
+    app.send(sgr(65, 5, 2))
+    out = ANSI.sub(b"", app.pump(0.5))
+    assert b"TIME" not in out and b"F1Help" not in out
+
+
+def test_resize_redraws_at_the_new_size(app_factory):
+    app = app_factory(cols=60, rows=20)
+    app.wait_for(b"F1Help")
+    app.pump(0.3)
+    app.resize(100, 30)
+    out = app.pump(0.8)
+    assert b"\x1b[2J" in out          # full redraw after the resize
+    assert b"\x1b[30;1H" in out       # the function bar moved to the new last row
+
+
+def test_q_quits_and_restores_terminal(app_factory):
+    app = app_factory()
+    app.wait_for(b"F1Help")
+    app.send(b"q")
+    assert app.finish() == 0
+    assert b"\x1b[?1049l" in app.raw and b"\x1b[?25h" in app.raw and b"\x1b[?1000l" in app.raw
+
+
+def test_sigterm_restores_terminal(app_factory):
+    app = app_factory()
+    app.wait_for(b"F1Help")
+    app.proc.send_signal(signal.SIGTERM)
+    code = app.finish()
+    assert code in (143, -signal.SIGTERM)
+    tail = app.raw[app.raw.rfind(b"F1Help"):]
+    assert b"\x1b[?1049l" in tail and b"\x1b[?25h" in tail and b"\x1b[?1000l" in tail
+
+
+def test_help_overlay_opens_and_any_key_closes(app_factory):
+    app = app_factory(cols=70, rows=20)
+    app.wait_for(b"F1Help")
+    app.send(b"\x1bOP")  # F1
+    app.wait_for(b"Shift-drag")
+    app.send(b"x")
+    app.wait_for(b"TIME")
+
+
+def test_no_mouse_leaves_mouse_reporting_off(app_factory):
+    app = app_factory(mouse=False)
+    app.wait_for(b"F1Help")
+    app.send(b"q")
+    app.finish()
+    assert b"\x1b[?1000h" not in app.raw and b"\x1b[?1006h" not in app.raw

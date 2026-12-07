@@ -113,13 +113,6 @@ def test_long_outage_then_reconnect(monkeypatch):
     assert waits[-1] == 300 and p.error is None and p.failures == 0 and p.last_ok == clock.t
 
 
-def test_render_shows_retry_status():
-    st = console._Style(False)
-    lines = console.render(DATA, "connection refused", 1000.0, 1015.0, False, st, None, failures=2)
-    text = "\n".join(lines)
-    assert "error: connection refused" in text
-    assert "retrying in" in text and "2 failed in a row" in text
-
 
 def test_worker_turns_exceptions_into_errors():
     def boom():
@@ -160,9 +153,3 @@ def test_update_now_respects_rate_limit_hold():
     clock.t = p.held_until
     p.update_now()
     assert p.due()
-
-
-def test_render_shows_rate_limit_status():
-    lines = console.render(DATA, "rate limited", 1000.0, 1600.0, False, console._Style(False), None,
-                           failures=1, held=True)
-    assert any("rate limited, next try in" in line for line in lines)

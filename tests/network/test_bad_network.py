@@ -381,13 +381,20 @@ def test_console_stays_responsive_while_request_hangs(tmp_path):
     out = b""
     try:
         deadline = time.monotonic() + 5
-        while b"updating" not in out and time.monotonic() < deadline:
+        while b"pdating" not in out and time.monotonic() < deadline:
             if select.select([master], [], [], 0.1)[0]:
                 out += os.read(master, 65536)
-        assert b"updating" in out
+        assert b"pdating" in out  # "Updating…" status while the request hangs
         t = time.monotonic()
         os.write(master, b"q")
-        proc.wait(timeout=3)
+        # Keep draining the pty while waiting: a child blocked on a full pty buffer can't quit.
+        while proc.poll() is None and time.monotonic() - t < 3:
+            if select.select([master], [], [], 0.05)[0]:
+                try:
+                    os.read(master, 65536)
+                except OSError:
+                    break
+        proc.wait(timeout=1)
         assert time.monotonic() - t < 1.5
         assert proc.returncode == 0
     finally:

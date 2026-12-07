@@ -87,7 +87,25 @@ def test_main_console_mode(monkeypatch):
     run = mock.Mock(return_value=0)
     monkeypatch.setattr(cli.console, "run", run)
     assert cli.main(["--interval", "7"]) == 0
-    run.assert_called_once_with(7)
+    run.assert_called_once_with(7, layout="htop", mouse=True)
+
+
+@pytest.mark.parametrize("args, layout, mouse", [(["--layout", "compact"], "compact", True),
+                                                  (["--layout", "line", "--no-mouse"], "line", False)])
+def test_main_layout_and_mouse_flags(monkeypatch, args, layout, mouse):
+    monkeypatch.setattr(cli, "login", lambda: None)
+    monkeypatch.setattr(cli.config, "LAYOUT", "htop")
+    monkeypatch.setattr(cli.config, "MOUSE", True)
+    run = mock.Mock(return_value=0)
+    monkeypatch.setattr(cli.console, "run", run)
+    assert cli.main(args) == 0
+    run.assert_called_once_with(cli.config.POLL_INTERVAL_S, layout=layout, mouse=mouse)
+
+
+def test_main_rejects_unknown_layout(capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--layout", "full"])
+    assert e.value.code == 2 and "invalid choice" in capsys.readouterr().err
 
 
 def test_main_network_error_is_clean(monkeypatch, capsys):

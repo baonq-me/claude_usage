@@ -50,40 +50,8 @@ SUMMARY = {"five_hour": {"used": 12.5, "left": 87.5, "resets_at": "2099-01-01T00
            "seven_day": {"used": 95.0, "left": 5.0, "resets_at": None}}
 
 
-def test_render_plain():
-    tokens = {"relogin_at": time.time() + 10 * 86400}
-    lines = console.render(SUMMARY, "boom", time.time(), time.time() + 60, False,
-                           console._Style(False), tokens)
-    text = "\n".join(lines)
-    assert "\033[" not in text
-    assert "5-hour" in text and "7-day" in text
-    assert "12.5% used" in text and "87.5% left" in text
-    assert "95.0% used" in text and "5.0% left" in text
-    assert "reset time unknown" in text
-    assert "error: boom" in text
-    assert "login again by" in text
-    assert "next update in" in text
 
 
-def test_render_no_data_and_fetching():
-    lines = console.render(None, None, None, 0, True, console._Style(False), None)
-    text = "\n".join(lines)
-    assert "(no data yet)" in text
-    assert "updated never" in text
-    assert "updating" in text
-    assert "login again" not in text
-
-
-def test_render_color_on_has_escapes():
-    lines = console.render(SUMMARY, None, None, 0, False, console._Style(True), None)
-    assert any("\033[" in l for l in lines)
-
-
-def test_render_bar_clamped():
-    s = {"five_hour": {"used": 150.0, "left": 0.0, "resets_at": None}}
-    lines = console.render(s, None, None, 0, False, console._Style(False), None)
-    bar_line = next(l for l in lines if "5-hour" in l)
-    assert bar_line.count("█") == console.BAR_WIDTH
 
 
 class _Stop(Exception):
@@ -140,23 +108,7 @@ def test_fetch_wraps_errors(monkeypatch):
 FABLE = {"used": 40.0, "left": 60.0, "resets_at": "2099-01-03T09:00:00Z", "label": "Fable", "weekly": True}
 
 
-def test_render_shows_fable_weekly_row():
-    summary = {**SUMMARY, "fable_7d": FABLE}
-    lines = console.render(summary, None, NOW, NOW + 300, False, console._Style(False))
-    i = next(i for i, l in enumerate(lines) if l.lstrip().startswith("Fable"))
-    assert "40.0% used" in lines[i] and "60.0% left" in lines[i]
-    assert lines[i + 1].lstrip().startswith("weekly") and "resets" in lines[i + 1] and "(in " in lines[i + 1]
 
-
-def test_render_without_fable_has_no_weekly_line():
-    lines = console.render(SUMMARY, None, NOW, NOW + 300, False, console._Style(False))
-    assert not any("Fable" in l or l.lstrip().startswith("weekly") for l in lines)
-
-
-def test_plan_rows_have_no_weekly_tag():
-    summary = {k: {**v, "label": console.LABELS[k]} for k, v in SUMMARY.items()}
-    lines = console.render(summary, None, NOW, NOW + 300, False, console._Style(False))
-    assert not any(l.lstrip().startswith("weekly") for l in lines)
 
 
 def test_plain_line_includes_fable(monkeypatch, capsys):
