@@ -23,7 +23,7 @@ F1Help  F2LayoutF5UpdateF9Clear F10Quit
 | Part | Meaning |
 |---|---|
 | Meters | One row per window: a bar of % used, the % used, and the countdown to its reset. Green, then yellow at 70%, red at 90%. The bars grow with the terminal width. `Fable` is the Fable weekly limit, hidden when the server reports none. Add other models with `CLAUDE_MODEL_LIMITS` |
-| Status row | `Login` is the time left until you must sign in again (red under 3 days). `Updated` is the last successful update. `Next` is the countdown to the next one. It becomes `Updating…`, `Retry … (N× failed)` or `Rate limited · next …` when that applies |
+| Status row | `Login` is the time left until you must sign in again (red under 3 days). `Updated` is the last successful update. `Next` is the countdown to the next one. It becomes `Updating…`, `Retry … (N× failed): reason` or `Rate limited · next …` when that applies |
 | History panel | One row per update or event, newest first: errors, retries, rate limits. It uses the rows left over below the meters. **The mouse wheel scrolls it** (3 rows per notch), and so do ↑ ↓, PgUp PgDn and Home End. It keeps the last 288 rows (24 h at 5 min) in memory only, never on disk |
 | Function bar | `F1` help, `F2` layout, `F5` update, `F9` clear history, `F10` quit. Each label can be clicked |
 
@@ -67,7 +67,9 @@ A single status-bar line. `login …` is added only when less than 3 days are le
 | ↑ ↓ | wheel | Scroll the history 1 row, or 3 rows per wheel notch (htop layout) |
 | PgUp PgDn, Home End | | Scroll a page; newest or oldest (htop layout) |
 
-- **Mouse capture:** the mouse is captured with xterm's SGR mouse mode, so a plain drag doesn't select text. Shift-drag still does in most terminals. Use `--no-mouse` or `CLAUDE_USAGE_MOUSE=0` to leave the mouse alone.
+- **Mouse capture:** in the htop layout the mouse is captured with xterm's SGR mouse mode, so a plain drag doesn't select text. Shift-drag still does in most terminals. In compact and line the mouse has nothing to do, so capture is turned off and normal selection works. Use `--no-mouse` or `CLAUDE_USAGE_MOUSE=0` to never capture it.
+- **macOS notes:** if the wheel does nothing in Terminal.app, turn on View → Allow Mouse Reporting. On a laptop keyboard the F-keys usually need `Fn`; the letter keys `l`, `r`, `?` and `q` do the same jobs. `F9` (clear) has no letter key.
+- **Error messages** are cleaned into one short line (no line breaks or escape codes), so a server's HTML error page can't break the screen.
 - **Full screen:** the console uses the terminal's alternate screen. When it exits by `q`, Ctrl-C, SIGTERM or an error, the terminal is put back as it was: mouse off, cursor shown, the previous screen back.
 
 ## How it is built (after htop)
