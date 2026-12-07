@@ -22,6 +22,10 @@ COMPACT_SCOPES = [
 # Usage-only. user:profile is the one scope the usage endpoint needs (Claude Code reads usage only
 # when the token has it). No user:inference, so the token cannot call the model.
 SCOPES = os.environ.get("CLAUDE_SCOPES", "user:profile")
+# Per-model weekly limits to show, from the usage response's limits[] array (kind "weekly_scoped").
+# Comma-separated model names, matched case-insensitively on the start of the name, like Claude
+# Code's allowlist. "*" shows every model; an empty value shows none.
+MODEL_LIMITS = [m.strip() for m in os.environ.get("CLAUDE_MODEL_LIMITS", "Fable").split(",") if m.strip()]
 FORBIDDEN_SCOPES = {"user:inference"}  # usage-only: never ask for model access
 if FORBIDDEN_SCOPES & set(SCOPES.split()):
     raise SystemExit(f"CLAUDE_SCOPES must not include {', '.join(sorted(FORBIDDEN_SCOPES))}")

@@ -1,5 +1,10 @@
 """Fetch and summarize usage from /api/oauth/usage."""
+import datetime as dt
+import re
+
 from . import config, net, oauth
+
+PLAN_WINDOWS = {"five_hour": "5-hour", "seven_day": "7-day"}
 
 
 class RateLimited(oauth.AuthError):
@@ -35,11 +40,68 @@ def fetch_raw() -> dict:
     raise oauth.AuthError("unauthorized after refresh; log in again")
 
 
-def summarize(raw: dict) -> dict:
-    """Return {window: {used, left, resets_at}}; utilization is a 0-100 percentage."""
+def _iso(value) -> str | None:
+    """resets_at comes as an ISO string or as Unix seconds; return ISO (or None)."""
+    if isinstance(value, str) and value:
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return dt.datetime.fromtimestamp(value, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return None
+
+
+def _number(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _wanted(name: str, allow: list[str]) -> bool:
+    if "*" in allow:
+        return True
+    return any(re.match(rf"{re.escape(a)}\b", name, re.IGNORECASE) for a in allow)
+
+
+def _entry(used: float, resets_at, label: str, weekly_model: bool = False) -> dict:
+    e = {"used": used, "left": max(0.0, 100.0 - used), "resets_at": resets_at, "label": label}
+    if weekly_model:
+        e["weekly"] = True
+    return e
+
+
+def model_limits(raw: dict, allow: list[str] | None = None) -> dict:
+    """Per-model weekly windows from limits[] (kind "weekly_scoped"), filtered by name.
+
+    Lenient on purpose: the field is undocumented, so rows that don't look right are
+    skipped instead of failing the whole update. Keys look like "fable_7d".
+    """
+    allow = config.MODEL_LIMITS if allow is None else allow
     out = {}
-    for key in ("five_hour", "seven_day"):
+    rows = raw.get("limits") if isinstance(raw, dict) else None
+    if not allow or not isinstance(rows, list):
+        return out
+    for row in rows:
+        if not isinstance(row, dict) or row.get("kind") != "weekly_scoped":
+            continue
+        model = (row.get("scope") or {}).get("model") if isinstance(row.get("scope"), dict) else None
+        name = model.get("display_name") if isinstance(model, dict) else None
+        if not isinstance(name, str) or not name.strip() or not _wanted(name.strip(), allow):
+            continue
+        used = _number(row.get("percent_precise"))
+        used = _number(row.get("percent")) if used is None else used
+        if used is None:
+            continue
+        key = re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_") + "_7d"
+        out.setdefault(key, _entry(used, _iso(row.get("resets_at")), name.strip(), weekly_model=True))
+    return out
+
+
+def summarize(raw: dict) -> dict:
+    """Return {key: {used, left, resets_at, label[, weekly]}}; percentages are 0-100.
+
+    Always has five_hour and seven_day; per-model weekly windows (e.g. fable_7d) follow
+    when the server reports them and they pass CLAUDE_MODEL_LIMITS.
+    """
+    out = {}
+    for key, label in PLAN_WINDOWS.items():
         w = raw.get(key) or {}
-        used = float(w.get("utilization") or 0)
-        out[key] = {"used": used, "left": max(0.0, 100.0 - used), "resets_at": w.get("resets_at")}
+        out[key] = _entry(float(w.get("utilization") or 0), _iso(w.get("resets_at")), label)
+    out.update(model_limits(raw))
     return out
