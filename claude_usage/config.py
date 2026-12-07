@@ -7,6 +7,10 @@ AUTH_URL = os.environ.get("CLAUDE_AUTHORIZE_URL", "https://claude.com/cai/oauth/
 TOKEN_URL = os.environ.get("CLAUDE_TOKEN_URL", "https://platform.claude.com/v1/oauth/token")
 REDIRECT_URI = os.environ.get("CLAUDE_REDIRECT_URI", "https://platform.claude.com/oauth/code/callback")
 USAGE_URL = os.environ.get("CLAUDE_USAGE_URL", "https://api.anthropic.com/api/oauth/usage")
+# Account profile (name, email, plan, organization). Same user:profile scope as usage; Claude Code
+# refreshes it at most every 24 h, and so do we.
+PROFILE_URL = os.environ.get("CLAUDE_PROFILE_URL", "https://api.anthropic.com/api/oauth/profile")
+PROFILE_REFRESH_S = 86400
 
 # Short sign-in link (Claude Code 2.1.337): {CLAUDE_AI_ORIGIN}/oauth/authorize?<scope bits><code_challenge>.
 # The server fills in the fixed params. Set CLAUDE_FULL_SIGN_IN_LINK=1 to print the long link instead.
@@ -39,6 +43,7 @@ POLL_INTERVAL_S = int(os.environ.get("CLAUDE_USAGE_INTERVAL", "300"))  # console
 LAYOUT = os.environ.get("CLAUDE_USAGE_LAYOUT", "htop").strip().lower() or "htop"
 MOUSE = os.environ.get("CLAUDE_USAGE_MOUSE", "1").strip().lower() not in ("0", "false", "no", "off")
 WHEEL_ROWS = max(1, int(os.environ.get("CLAUDE_USAGE_WHEEL_ROWS", "3")))  # history rows per wheel notch
+SHOW_EMAIL = os.environ.get("CLAUDE_USAGE_SHOW_EMAIL", "0").strip().lower() in ("1", "true", "yes", "on")  # else masked
 
 # Network resilience. Short timeouts keep a poor link from stalling the app; transient
 # failures (connection errors, timeouts, broken responses, 5xx) are retried with backoff.
