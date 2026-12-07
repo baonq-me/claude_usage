@@ -8,7 +8,9 @@
   - `net.py`: HTTP with timeouts and retry/backoff on transient network failures
   - `usage.py`: fetches and summarizes usage (5-hour, 7-day, and per-model weekly limits such as Fable from `limits[]`)
   - `store.py`: in-memory secret store (never writes to disk)
-  - `console.py`: live usage view (default command), shows when login is needed again
+  - `console.py`: update loop (Poller, background fetch) driving the live view; one line per update without a terminal
+  - `views.py`: htop / compact / line layouts (pure), in-memory history, F2 cycle, key and mouse actions
+  - `tui.py`: stdlib terminal engine after htop (no curses): key and SGR mouse decoder, scroll panel, function bar, diff screen, terminal restore
   - `__main__.py`: the CLI (sign in, then console or `--once`)
 
 ## Rules

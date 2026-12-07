@@ -28,35 +28,31 @@ python -m claude_usage
 
 1. Open the short sign-in link it prints (`https://claude.ai/oauth/authorize?E…`) and sign in.
 2. Paste the code the page shows at the `Code:` prompt. A wrong code can be retried twice.
-3. The live console opens:
+3. The live console opens, laid out like htop:
 
    ```
-   Claude usage
-
-     5-hour  ███████░░░░░░░░░░░░░░░░░░░░░░░  24.0% used   76.0% left
-             resets Sun 06 Dec 22:00 (in 9h 29m)
-
-     7-day   ███████████████████████████░░░  91.0% used    9.0% left
-             resets Thu 10 Dec 15:00 (in 4d 2h)
-
-     Fable   ████████████░░░░░░░░░░░░░░░░░░  40.0% used   60.0% left
-     weekly  resets Sat 12 Dec 09:00 (in 5d 20h)
-
-     login again by Tue 05 Jan 2027 12:46 (in 29d 23h)
-     updated 12:30:05 · next update in 4m 58s
-     [r] update now   [q] quit
+    5-hour [||||||||||||                          24.0% 6h59m]
+    7-day  [|||||||||||||||||||||||||||||||||||||| 91.0% 2d16h]
+    Fable  [||||||||||||||||||||                   40.0% 4d10h]
+    Login 28d23h  Updated 22:16:39  Next 4m56s
+    TIME     5-HOUR  7-DAY  FABLE  EVENT
+    22:16:39   24.0   91.0   40.0  ok
+    22:06:39      -      -      -  refused · retry 15s
+   F1Help  F2LayoutF5UpdateF9Clear F10Quit
    ```
 
-   - It updates every 5 minutes. Press `r` to update now and `q` to quit.
-   - The Fable row appears only when your plan reports a Fable weekly limit. Set `CLAUDE_MODEL_LIMITS` to show other models' weekly limits too.
-   - "login again by" shows when the sign-in expires. After that, restart the program.
-   - On a bad network it keeps the last numbers on screen and retries by itself, and keys keep working.
+   - Meters show each window's use and the countdown to its reset. The Fable row appears only when your plan reports a Fable weekly limit.
+   - The history below them scrolls with the **mouse wheel**. The function keys can be pressed or clicked.
+   - `F2` (or `l`) cycles the layout: htop → compact (4 lines) → line (1 line).
+   - It updates every 5 minutes. On a bad network it keeps the last numbers and retries by itself.
 
 | Option | What it does |
 |---|---|
 | `--once` | Print usage once and exit |
 | `--once --raw` | Print the full JSON response |
 | `--interval N` | Seconds between console updates (default 300) |
+| `--layout htop\|compact\|line` | Starting layout (default `htop`) |
+| `--no-mouse` | Don't capture the mouse (normal text selection) |
 
 Without a terminal, it reads the code from stdin and prints one line per update.
 
@@ -64,12 +60,12 @@ Without a terminal, it reads the code from stdin and prints one line per update.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest   # 280 tests in unit/, integration/ and network/, about 15 s, no internet
+pytest   # 508 tests in unit/, integration/ and network/, about 22 s, no internet
 ```
 
 ## Docs
 
-- [Console](docs/console.md): what the screen shows, keys, output without a terminal
+- [Console](docs/console.md): the three layouts, keys and mouse, how it follows htop, output without a terminal
 - [Sign-in and tokens](docs/oauth.md): the sign-in flow, why the client ID is fixed, scope, short link format, in-memory tokens, when you must log in again
 - [Configuration](docs/configuration.md): environment variables
 - [Tests](tests/README.md): what is covered and how

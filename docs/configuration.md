@@ -19,6 +19,9 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | `CLAUDE_RETRY_BACKOFF` | `0.5` | Wait before the first retry, doubling after that (0.5, 1, 2…). A server's `Retry-After` is used instead when present, capped at 30 s |
 | `CLAUDE_TOKEN_READ_TIMEOUT` | `30` | Read timeout for sign-in and refresh requests. It is longer because a lost refresh reply forces a new sign-in |
 | `CLAUDE_CONSOLE_RETRY` | `15` | After a failed console update, wait this long before trying again, doubling up to the update interval |
+| `CLAUDE_USAGE_LAYOUT` | `htop` | Starting console layout: `htop`, `compact` or `line`. `F2`/`l` cycles them while running |
+| `CLAUDE_USAGE_MOUSE` | `1` | `0` leaves the mouse alone (normal text selection, no wheel scrolling or clicks). Same as `--no-mouse` |
+| `CLAUDE_USAGE_WHEEL_ROWS` | `3` | History rows scrolled per mouse-wheel notch. htop uses 10, but this panel is shorter |
 | `NO_COLOR` | unset | Any value turns console colours off |
 
 There is no setting for where tokens are stored, because they are never stored. They live in memory only.
