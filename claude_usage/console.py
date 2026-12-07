@@ -1,7 +1,9 @@
 """Interactive console: shows usage and updates it every POLL_INTERVAL_S.
 
-Keys: r = update now, q = quit. Without a terminal (e.g. run as a service),
-it prints one summary line per update instead.
+With a terminal it is a full-screen, htop-style TUI (see views.py for the layouts and
+tui.py for the terminal engine): F2/l cycles htop -> compact -> line, F5/r updates,
+F10/q quits, the mouse wheel scrolls the history, the function bar can be clicked.
+Without a terminal (e.g. run as a service), it prints one summary line per update.
 
 Bad networks: a failed update keeps the last good numbers on screen and is retried
 sooner (CONSOLE_RETRY_MIN_S, doubling, up to the interval). Updates run in a
@@ -9,17 +11,15 @@ background thread, so the screen and keys stay responsive while a request waits.
 """
 import datetime as dt
 import os
-import select
 import sys
 import threading
 import time
 
 import requests
 
-from . import config, oauth, store, usage
+from . import config, oauth, store, tui, usage, views
 
 LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
-BAR_WIDTH = 30
 
 
 def _fetch() -> tuple:
@@ -81,15 +81,6 @@ def _label(key: str, w: dict) -> str:
     return w.get("label") or LABELS.get(key, key)
 
 
-def _parse_ts(ts: str | None) -> dt.datetime | None:
-    if not ts:
-        return None
-    try:
-        return dt.datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone()
-    except ValueError:
-        return None
-
-
 def _fmt_span(seconds: float) -> str:
     s = max(0, int(seconds))
     d, s = divmod(s, 86400)
@@ -100,21 +91,6 @@ def _fmt_span(seconds: float) -> str:
     if h:
         return f"{h}h {m:02d}m"
     return f"{m}m {s:02d}s"
-
-
-class _Style:
-    def __init__(self, enabled: bool):
-        self.on = enabled
-
-    def _c(self, code: str, text: str) -> str:
-        return f"\033[{code}m{text}\033[0m" if self.on else text
-
-    def dim(self, t): return self._c("2", t)
-    def bold(self, t): return self._c("1", t)
-    def red(self, t): return self._c("31", t)
-
-    def level(self, pct: float, t: str) -> str:
-        return self._c("31" if pct >= 90 else "33" if pct >= 70 else "32", t)
 
 
 def _login_status() -> dict | None:
@@ -133,53 +109,6 @@ def relogin_text(tokens: dict | None, now: float) -> str | None:
     if at <= now:
         return f"login expired {when:%a %d %b %Y %H:%M}: restart to log in again"
     return f"login again by {when:%a %d %b %Y %H:%M} (in {_fmt_span(at - now)}){approx}"
-
-
-def render(summary: dict | None, error: str | None, last_ok: float | None,
-           next_at: float, fetching: bool, st: _Style, tokens: dict | None = None,
-           failures: int = 0, held: bool = False) -> list[str]:
-    now = time.time()
-    lines = [st.bold("Claude usage"), ""]
-    if summary is None:
-        lines.append(st.dim("  (no data yet)"))
-    else:
-        for key, w in summary.items():
-            used = w["used"]
-            filled = round(BAR_WIDTH * min(max(used, 0.0), 100.0) / 100)
-            bar = st.level(used, "█" * filled) + st.dim("░" * (BAR_WIDTH - filled))
-            lines.append(f"  {_label(key, w):7} {bar} {used:5.1f}% used  {w['left']:5.1f}% left")
-            reset = _parse_ts(w["resets_at"])
-            when = (f"resets {reset:%a %d %b %H:%M} (in {_fmt_span(reset.timestamp() - now)})"
-                    if reset else "reset time unknown")
-            # Per-model rows are weekly windows; say so, so they aren't read as 5-hour ones.
-            lines.append(st.dim(f"  {'weekly' if w.get('weekly') else '':7} {when}"))
-            lines.append("")
-    if error:
-        lines.append(st.red(f"  error: {error}"))
-        lines.append("")
-    relogin = relogin_text(tokens, now)
-    if relogin:
-        at = (tokens or {}).get("relogin_at")
-        urgent = at is not None and at - now < 3 * 86400
-        lines.append(st.red(f"  {relogin}") if urgent else st.dim(f"  {relogin}"))
-    updated = dt.datetime.fromtimestamp(last_ok).strftime("%H:%M:%S") if last_ok else "never"
-    if fetching:
-        status = "updating…"
-    elif held:
-        status = f"rate limited, next try in {_fmt_span(next_at - now)}"
-    elif failures:
-        status = f"retrying in {_fmt_span(next_at - now)} ({failures} failed in a row)"
-    else:
-        status = f"next update in {_fmt_span(next_at - now)}"
-    lines.append(st.dim(f"  updated {updated} · {status}"))
-    lines.append(st.dim("  [r] update now   [q] quit"))
-    return lines
-
-
-def _draw(lines: list[str]) -> None:
-    # Home the cursor and overwrite in place (no full clear, so no flicker).
-    sys.stdout.write("\033[H" + "".join(f"{l}\033[K\n" for l in lines) + "\033[J")
-    sys.stdout.flush()
 
 
 def _run_plain(interval: int) -> None:
@@ -216,7 +145,14 @@ class _Worker:
         return not self._thread.is_alive()
 
 
-def run(interval: int) -> int:
+def _state(poller: Poller, fetching: bool, tokens: dict | None) -> views.State:
+    return views.State(summary=poller.summary, error=poller.error, last_ok=poller.last_ok,
+                       next_at=poller.next_at, fetching=fetching, failures=poller.failures,
+                       held=poller.held_until is not None, tokens=tokens, now=time.time())
+
+
+def run(interval: int, layout: str | None = None, mouse: bool | None = None) -> int:
+    """Live view. With a terminal: full-screen htop-style TUI. Without: one log line per update."""
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         try:
             _run_plain(interval)
@@ -224,38 +160,68 @@ def run(interval: int) -> int:
             pass
         return 0
 
-    import termios
-    import tty
-
-    st = _Style(enabled="NO_COLOR" not in os.environ)
-    fd = sys.stdin.fileno()
-    saved = termios.tcgetattr(fd)
+    layout = layout or config.LAYOUT
+    mouse = config.MOUSE if mouse is None else mouse
+    st = views.Style(enabled="NO_COLOR" not in os.environ)
     poller = Poller(interval)
+    history = views.History()
+    panel = tui.Panel()
+    decoder = tui.Decoder()
     tokens = _login_status()
     worker: _Worker | None = None
+    show_help = False
     try:
-        tty.setcbreak(fd)
-        sys.stdout.write("\033[?25l\033[2J")  # hide cursor, clear once
-        while True:
-            if worker is None and poller.due():
-                worker = _Worker(poller.fetch)
-            if worker is not None and worker.done():
-                poller.apply(*worker.result)
-                tokens = _login_status()  # a fetch may have refreshed (and replaced) tokens
-                worker = None
-            _draw(render(poller.summary, poller.error, poller.last_ok, poller.next_at,
-                         worker is not None, st, tokens, poller.failures, poller.held_until is not None))
-            ready, _, _ = select.select([sys.stdin], [], [], 0.25)
-            if ready:
-                key = sys.stdin.read(1).lower()
-                if key == "q":
-                    break  # a pending request is abandoned (daemon thread)
-                if key == "r" and worker is None:
-                    poller.update_now()
+        with tui.Terminal(mouse=mouse) as term:
+            screen = tui.Screen(term.write)
+            while True:
+                if worker is None and poller.due():
+                    worker = _Worker(poller.fetch)
+                if worker is not None and worker.done():
+                    poller.apply(*worker.result)
+                    history.record(time.time(), worker.result[0], poller.error,
+                                   held=poller.held_until is not None)
+                    tokens = _login_status()  # a fetch may have refreshed (and replaced) tokens
+                    worker = None
+                if term.resized:
+                    term.resized = False
+                    screen.invalidate()
+                width, height = term.size()
+                state = _state(poller, worker is not None, tokens)
+                screen.draw(views.render(layout, state, history, panel, width, height, st, show_help),
+                            width, height)
+
+                data = term.read(0.25)
+                if term.eof:  # stdin closed (terminal gone): nothing more can be typed
+                    return 0
+                events = decoder.feed(data) if data else decoder.flush()
+                for event in events:
+                    action = views.action_for(event, layout, height)
+                    if show_help and action != "quit":  # like htop: any key closes help
+                        show_help = False
+                        screen.invalidate()
+                        continue
+                    if action == "quit":
+                        return 0  # a pending request is abandoned (daemon thread)
+                    if action == "update" and worker is None:
+                        poller.update_now()
+                    elif action == "layout":
+                        layout = views.next_layout(layout)
+                        screen.invalidate()
+                    elif action == "help" and layout == "htop":
+                        show_help = True
+                    elif action == "clear":
+                        history.clear()
+                        panel.home()
+                    elif action in ("wheel_up", "wheel_down"):
+                        panel.scroll(config.WHEEL_ROWS * (-1 if action == "wheel_up" else 1))
+                    elif action in ("scroll_up", "scroll_down"):
+                        panel.scroll(-1 if action == "scroll_up" else 1)
+                    elif action in ("page_up", "page_down"):
+                        panel.page(-1 if action == "page_up" else 1)
+                    elif action == "home":
+                        panel.home()
+                    elif action == "end":
+                        panel.end()
     except KeyboardInterrupt:
         pass
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
-        sys.stdout.write("\033[?25h\n")
-        sys.stdout.flush()
     return 0

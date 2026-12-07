@@ -35,6 +35,11 @@ REFRESH_MARGIN_S = 300  # refresh 5 min before expiry
 DEFAULT_REFRESH_TTL_S = 30 * 86400  # assumed login lifetime when the server gives none (as Claude Code)
 POLL_INTERVAL_S = int(os.environ.get("CLAUDE_USAGE_INTERVAL", "300"))  # console update period
 
+# Console screen (htop-style TUI). LAYOUT is the starting layout; F2 / l cycles htop -> compact -> line.
+LAYOUT = os.environ.get("CLAUDE_USAGE_LAYOUT", "htop").strip().lower() or "htop"
+MOUSE = os.environ.get("CLAUDE_USAGE_MOUSE", "1").strip().lower() not in ("0", "false", "no", "off")
+WHEEL_ROWS = max(1, int(os.environ.get("CLAUDE_USAGE_WHEEL_ROWS", "3")))  # history rows per wheel notch
+
 # Network resilience. Short timeouts keep a poor link from stalling the app; transient
 # failures (connection errors, timeouts, broken responses, 5xx) are retried with backoff.
 CONNECT_TIMEOUT_S = float(os.environ.get("CLAUDE_CONNECT_TIMEOUT", "5"))

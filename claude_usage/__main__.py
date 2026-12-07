@@ -1,4 +1,4 @@
-"""CLI: python -m claude_usage [--once [--raw]] [--interval N]
+"""CLI: python -m claude_usage [--once [--raw]] [--interval N] [--layout htop|compact|line] [--no-mouse]
 
 Each run signs in from scratch: tokens are kept in memory only, so they are gone
 when the program exits.
@@ -9,7 +9,7 @@ import sys
 
 import requests
 
-from . import config, console, oauth, usage
+from . import config, console, oauth, usage, views
 
 MAX_CODE_ATTEMPTS = 3
 
@@ -39,12 +39,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--raw", action="store_true", help="with --once: print the full JSON response")
     p.add_argument("--interval", type=int, default=config.POLL_INTERVAL_S,
                    help=f"seconds between console updates (default {config.POLL_INTERVAL_S})")
+    p.add_argument("--layout", choices=views.LAYOUTS, default=config.LAYOUT,
+                   help="starting console layout; F2 or l cycles htop -> compact -> line (default %(default)s)")
+    p.add_argument("--no-mouse", action="store_true", default=not config.MOUSE,
+                   help="don't capture the mouse (keeps normal text selection; the wheel won't scroll)")
     a = p.parse_args(argv)
+    if a.layout not in views.LAYOUTS:  # a bad CLAUDE_USAGE_LAYOUT default isn't checked by argparse
+        p.error(f"invalid layout {a.layout!r} (choose from {', '.join(views.LAYOUTS)})")
 
     try:
         login()
         if not a.once:
-            return console.run(a.interval)
+            return console.run(a.interval, layout=a.layout, mouse=not a.no_mouse)
         raw = usage.fetch_raw()
         if a.raw:
             print(json.dumps(raw, indent=2))
