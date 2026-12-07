@@ -30,7 +30,7 @@ def server():
     srv.stop()
 
 
-def _run(server, tmp_path, args, stdin):
+def _run(server, tmp_path, args, stdin, **extra_env):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith("CLAUDE_") and k.lower() not in
            ("http_proxy", "https_proxy", "all_proxy", "no_proxy")}
@@ -43,6 +43,7 @@ def _run(server, tmp_path, args, stdin):
         # Tripwire: any non-loopback HTTP(S) request goes to a dead local port and fails.
         "HTTPS_PROXY": "http://127.0.0.1:9",
         "HTTP_PROXY": "http://127.0.0.1:9",
+        **extra_env,
     })
     return subprocess.run([sys.executable, "-m", "claude_usage", *args], input=stdin, cwd=tmp_path,
                           env=env, capture_output=True, text=True, timeout=20)
@@ -101,3 +102,18 @@ def test_eof_on_stdin(server, tmp_path):
     assert p.returncode == 1
     assert "no sign-in code" in p.stderr
     assert server.requests == []
+
+
+def test_once_shows_fable_weekly_limit(server, tmp_path):
+    p = _run(server, tmp_path, ["--once"], "CODE#x\n")
+    assert p.returncode == 0, p.stderr
+    fable = next(l for l in p.stdout.splitlines() if l.startswith("fable_7d"))
+    assert "used  40.5%" in fable and "left  59.5%" in fable and "2099-01-04T02:00:00Z" in fable
+    assert "opus_7d" not in p.stdout  # hidden by the default CLAUDE_MODEL_LIMITS=Fable
+
+
+def test_model_limits_setting_controls_rows(server, tmp_path):
+    every = _run(server, tmp_path, ["--once"], "CODE#x\n", CLAUDE_MODEL_LIMITS="*")
+    assert "fable_7d" in every.stdout and "opus_7d" in every.stdout
+    none = _run(server, tmp_path, ["--once"], "CODE#x\n", CLAUDE_MODEL_LIMITS="")
+    assert none.returncode == 0 and "fable_7d" not in none.stdout and "five_hour" in none.stdout

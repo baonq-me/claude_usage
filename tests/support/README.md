@@ -13,6 +13,7 @@ These are helpers shared by the test groups. They contain no tests.
   - Checks the Bearer token.
   - `fail_first_usage` answers the first call with 401.
   - `usage_faults` queues answers such as `[(503, {}), (429, {"Retry-After": "60"})]`.
+  - The default response includes a `limits[]` array with a Fable weekly row (`resets_at` in Unix seconds) and an Opus row, which the default settings hide.
 - **`requests`:** logs every request.
 
 ## `fault_proxy.py`

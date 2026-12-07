@@ -68,14 +68,14 @@ def test_fetch_raw_not_logged_in(default_config, monkeypatch):
 
 def test_summarize():
     s = usage.summarize(USAGE)
-    assert s == {"five_hour": {"used": 12.5, "left": 87.5, "resets_at": "2026-12-06T10:00:00Z"},
-                 "seven_day": {"used": 40.0, "left": 60.0, "resets_at": "2026-12-10T00:00:00Z"}}
+    assert s == {"five_hour": {"used": 12.5, "left": 87.5, "resets_at": "2026-12-06T10:00:00Z", "label": "5-hour"},
+                 "seven_day": {"used": 40.0, "left": 60.0, "resets_at": "2026-12-10T00:00:00Z", "label": "7-day"}}
 
 
 def test_summarize_null_windows():
     s = usage.summarize({"five_hour": None, "seven_day": {"utilization": None}})
-    assert s["five_hour"] == {"used": 0.0, "left": 100.0, "resets_at": None}
-    assert s["seven_day"] == {"used": 0.0, "left": 100.0, "resets_at": None}
+    assert s["five_hour"] == {"used": 0.0, "left": 100.0, "resets_at": None, "label": "5-hour"}
+    assert s["seven_day"] == {"used": 0.0, "left": 100.0, "resets_at": None, "label": "7-day"}
     assert usage.summarize({})["five_hour"]["used"] == 0.0
 
 

@@ -135,3 +135,40 @@ def test_fetch_wraps_errors(monkeypatch):
 
     monkeypatch.setattr(usage, "fetch_raw", fail)
     assert console._fetch() == (None, "not logged in")
+
+
+FABLE = {"used": 40.0, "left": 60.0, "resets_at": "2099-01-03T09:00:00Z", "label": "Fable", "weekly": True}
+
+
+def test_render_shows_fable_weekly_row():
+    summary = {**SUMMARY, "fable_7d": FABLE}
+    lines = console.render(summary, None, NOW, NOW + 300, False, console._Style(False))
+    i = next(i for i, l in enumerate(lines) if l.lstrip().startswith("Fable"))
+    assert "40.0% used" in lines[i] and "60.0% left" in lines[i]
+    assert lines[i + 1].lstrip().startswith("weekly") and "resets" in lines[i + 1] and "(in " in lines[i + 1]
+
+
+def test_render_without_fable_has_no_weekly_line():
+    lines = console.render(SUMMARY, None, NOW, NOW + 300, False, console._Style(False))
+    assert not any("Fable" in l or l.lstrip().startswith("weekly") for l in lines)
+
+
+def test_plan_rows_have_no_weekly_tag():
+    summary = {k: {**v, "label": console.LABELS[k]} for k, v in SUMMARY.items()}
+    lines = console.render(summary, None, NOW, NOW + 300, False, console._Style(False))
+    assert not any(l.lstrip().startswith("weekly") for l in lines)
+
+
+def test_plain_line_includes_fable(monkeypatch, capsys):
+    class _Stop(Exception):
+        pass
+
+    def _stop(_):
+        raise _Stop
+
+    monkeypatch.setattr(console, "_fetch", lambda: ({**SUMMARY, "fable_7d": FABLE}, None))
+    monkeypatch.setattr(console.time, "sleep", _stop)
+    with pytest.raises(_Stop):
+        console._run_plain(5)
+    out = capsys.readouterr().out
+    assert "Fable 7-day 40.0% used (resets 2099-01-03T09:00:00Z)" in out

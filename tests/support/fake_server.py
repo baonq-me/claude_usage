@@ -33,6 +33,15 @@ class FakeServer:
         self.usage = {
             "five_hour": {"utilization": 23.0, "resets_at": "2099-01-01T05:00:00+00:00"},
             "seven_day": {"utilization": 61.5, "resets_at": "2099-01-07T00:00:00+00:00"},
+            # Per-model weekly windows, shaped like the real endpoint's limits[] (Fable, plus one
+            # model that the default CLAUDE_MODEL_LIMITS hides). resets_at in Unix seconds.
+            "limits": [
+                {"kind": "weekly_scoped", "group": "weekly", "percent": 40, "percent_precise": 40.5,
+                 "resets_at": 4071175200, "severity": "ok", "is_active": True,
+                 "scope": {"model": {"display_name": "Fable"}}},
+                {"kind": "weekly_scoped", "group": "weekly", "percent": 7, "resets_at": None,
+                 "severity": "ok", "is_active": True, "scope": {"model": {"display_name": "Opus"}}},
+            ],
         }
         self._usage_calls = 0
         self._lock = threading.Lock()
