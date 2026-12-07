@@ -153,3 +153,9 @@ def test_update_now_respects_rate_limit_hold():
     clock.t = p.held_until
     p.update_now()
     assert p.due()
+
+
+def test_poller_cleans_error_text():
+    p = console.Poller(300, fetch=scripted((None, "HTTP 502 <html>\n<body>bad\tgateway</body>")), clock=Clock())
+    p.poll()
+    assert p.error == "HTTP 502 <html> <body>bad gateway</body>"

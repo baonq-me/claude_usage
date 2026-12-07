@@ -237,3 +237,24 @@ def test_no_mouse_leaves_mouse_reporting_off(app_factory):
     app.send(b"q")
     app.finish()
     assert b"\x1b[?1000h" not in app.raw and b"\x1b[?1006h" not in app.raw
+
+
+def test_mouse_reporting_only_on_in_htop_layout(app_factory):
+    """Outside htop the mouse does nothing, so reporting is turned off to keep text selection."""
+    app = app_factory(cols=70, rows=20)
+    app.wait_for(b"F1Help")
+    app.send(b"\x1bOQ")  # F2 -> compact
+    out = app.wait_for(b"r q l")
+    assert b"\x1b[?1000l" in out
+    app.send(b"l")        # -> line
+    app.wait_for("5h 24% ".encode())
+    app.send(b"l")        # -> htop again
+    out = app.wait_for(b"F1Help")
+    assert b"\x1b[?1000h" in out and b"\x1b[?1006h" in out
+
+
+def test_starting_in_compact_turns_mouse_off(app_factory):
+    app = app_factory(layout="compact")
+    app.wait_for(b"r q l")
+    on, off = app.raw.rfind(b"\x1b[?1000h"), app.raw.rfind(b"\x1b[?1000l")
+    assert off > on

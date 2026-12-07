@@ -336,3 +336,42 @@ def test_compact_long_countdown_keeps_alignment():
     lines = views.render_compact(state(summary=s), 80, 24, PLAIN)
     assert "13h43m" in lines[0] and len({l.index("│") for l in lines[:3]}) == 1
     assert len({l.index("  ", l.index("│") + 3) for l in lines[:3]}) == 1
+
+
+# --- messages can never break the screen ---------------------------------------------------------
+
+NASTY = "usage request failed: HTTP 502 <html>\n<body>\tbad\r gateway\x1b[2J\x07</body>\n</html>"
+CONTROL = re.compile(r"[\x00-\x1a\x1c-\x1f\x7f]")  # any control char except ESC (colour codes are fine)
+
+
+def test_clean_message_makes_one_safe_line():
+    text = views.clean_message(NASTY)
+    assert text == "usage request failed: HTTP 502 <html> <body> bad gateway </body> </html>"
+    assert views.clean_message("x" * 500).endswith("…") and len(views.clean_message("x" * 500)) == 200
+    assert views.clean_message(None) == "" and views.clean_message("  ") == ""
+
+
+@pytest.mark.parametrize("layout", views.LAYOUTS)
+def test_nasty_error_never_breaks_any_layout(layout):
+    hist = views.History()
+    hist.record(NOW, None, NASTY)
+    st = state(failures=1, error=NASTY)
+    for style in (PLAIN, views.Style(True)):
+        for line in views.render(layout, st, hist, tui.Panel(), 80, 12, style):
+            fitted = ANSI.sub("", tui.fit(line, 80))
+            assert not CONTROL.search(fitted) and "\x1b" not in fitted
+            assert tui.visible_len(tui.fit(line, 80)) == 80
+
+
+def test_failure_reason_shown_in_every_layout():
+    st = state(failures=2, error="connection refused by 127.0.0.1")
+    lines = views.render_htop(st, views.History(), tui.Panel(), 100, 12, PLAIN)
+    assert "Retry 4m56s (2× failed): connection refused by 127.0.0.1" in lines[3]
+    assert "!retry 4m56s · connection refused by 127.0.0.1" in views.render_compact(st, 80, 24, PLAIN)[-1]
+    assert "!retry 4m56s · connection refused by 127.0.0.1" in views.render_line(st, 120, 1, PLAIN)[0]
+
+
+def test_long_reason_is_shortened_in_footers():
+    st = state(failures=1, error="refresh failed: HTTP 400 " + "x" * 100)
+    footer = views.render_compact(st, 80, 24, PLAIN)[-1]
+    assert "· refresh failed: HTTP 400 xxxx" in footer and "…" in footer
