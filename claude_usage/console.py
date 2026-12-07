@@ -77,6 +77,10 @@ class Poller:
             self.next_at = 0.0
 
 
+def _label(key: str, w: dict) -> str:
+    return w.get("label") or LABELS.get(key, key)
+
+
 def _parse_ts(ts: str | None) -> dt.datetime | None:
     if not ts:
         return None
@@ -143,11 +147,12 @@ def render(summary: dict | None, error: str | None, last_ok: float | None,
             used = w["used"]
             filled = round(BAR_WIDTH * min(max(used, 0.0), 100.0) / 100)
             bar = st.level(used, "█" * filled) + st.dim("░" * (BAR_WIDTH - filled))
-            lines.append(f"  {LABELS.get(key, key):7} {bar} {used:5.1f}% used  {w['left']:5.1f}% left")
+            lines.append(f"  {_label(key, w):7} {bar} {used:5.1f}% used  {w['left']:5.1f}% left")
             reset = _parse_ts(w["resets_at"])
             when = (f"resets {reset:%a %d %b %H:%M} (in {_fmt_span(reset.timestamp() - now)})"
                     if reset else "reset time unknown")
-            lines.append(st.dim(f"  {'':7} {when}"))
+            # Per-model rows are weekly windows; say so, so they aren't read as 5-hour ones.
+            lines.append(st.dim(f"  {'weekly' if w.get('weekly') else '':7} {when}"))
             lines.append("")
     if error:
         lines.append(st.red(f"  error: {error}"))
@@ -186,7 +191,8 @@ def _run_plain(interval: int) -> None:
             wait = _fmt_span(poller.next_at - time.time())
             print(f"{stamp} error: {poller.error} (retrying in {wait})", flush=True)
         else:
-            parts = [f"{LABELS[k]} {w['used']:.1f}% used (resets {w['resets_at']})" for k, w in poller.summary.items()]
+            parts = [f"{_label(k, w)}{' 7-day' if w.get('weekly') else ''} {w['used']:.1f}% used "
+                     f"(resets {w['resets_at']})" for k, w in poller.summary.items()]
             relogin = relogin_text(_login_status(), time.time())
             print(f"{stamp} " + " | ".join(parts + ([relogin] if relogin else [])), flush=True)
         time.sleep(max(0.0, poller.next_at - time.time()))
