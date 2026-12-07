@@ -42,6 +42,15 @@ def strip(lines):
     return [ANSI.sub("", l) for l in lines]
 
 
+def top(lines) -> int:
+    """Index of the history panel's header row (the header above it can change height)."""
+    return next(i for i, l in enumerate(lines) if ANSI.sub("", l).startswith(" TIME"))
+
+
+def line_with(lines, text) -> str:
+    return next(l for l in lines if text in ANSI.sub("", l))
+
+
 # --- layout cycle -----------------------------------------------------------------------------
 
 def test_layouts_and_order():
@@ -90,8 +99,9 @@ def test_htop_meters_status_panel_and_bar():
     assert meters[1].startswith(" 7-day  [") and meters[1].endswith("91.0% 2d16h]")
     assert meters[2].startswith(" Fable  [") and meters[2].endswith("40.0% 4d10h]")
     assert all(len(m) == 60 for m in meters)  # meters fill the width like htop
-    assert "Login 28d23h" in lines[3] and "Updated" in lines[3] and "Next 4m56s" in lines[3]
-    assert lines[4].startswith(" TIME") and "5-HOUR" not in lines[4]  # no columns until history has data
+    assert "Sign-in: 28d23h left" in line_with(lines, "Sign-in:")
+    assert "next 4m56s" in line_with(lines, "Updates:")
+    assert "5-HOUR" not in lines[top(lines)]  # no columns until history has data
     assert lines[-1].startswith("F1Help  F2LayoutF5UpdateF9Clear F10Quit")
 
 
@@ -110,9 +120,11 @@ def test_htop_bar_length_tracks_percent_and_is_clamped(used, filled):
 
 def test_htop_bars_grow_with_width():
     narrow, _, _ = htop(width=50)
-    wide, _, _ = htop(width=120)
-    assert wide[0].count("|") > narrow[0].count("|")
-    assert len(wide[0]) == 120
+    wider, _, _ = htop(width=90)  # both below the two-column width
+    assert wider[0].count("|") > narrow[0].count("|")
+    assert len(wider[0]) == 90
+    two_col, _, _ = htop(width=120)  # two columns: the bar meter takes the left half
+    assert two_col[0].index("]") == 120 // 2 - 1
 
 
 def test_htop_too_narrow_shows_numbers_only():
@@ -125,14 +137,15 @@ def test_htop_history_rows_newest_first_with_columns():
     hist.record(NOW - 600, SUMMARY, None)
     hist.record(NOW - 300, None, "connection refused")
     hist.record(NOW, PLAN_ONLY, None)
-    lines, _, panel = htop(width=70, height=12, history=hist)
-    header = lines[4]
+    lines, _, panel = htop(width=70, height=14, history=hist)
+    t = top(lines)
+    header = lines[t]
     assert "TIME" in header and "5-HOUR" in header and "7-DAY" in header and "FABLE" in header and "EVENT" in header
-    rows = lines[5:8]
+    rows = lines[t + 1:t + 4]
     assert rows[0].rstrip().endswith("ok") and "24.0" in rows[0] and rows[0].split()[-2] == "-"  # no Fable this time
     assert "connection refused" in rows[1] and rows[1].count("-") >= 3
     assert "40.0" in rows[2]
-    assert panel.height == 12 - 4 - 1 - 1  # meters+status, header, function bar
+    assert panel.height == 14 - t - 1 - 1  # header rows, panel header, function bar
 
 
 def test_htop_panel_takes_leftover_height_and_pads():
@@ -140,7 +153,8 @@ def test_htop_panel_takes_leftover_height_and_pads():
     for i in range(3):
         hist.record(NOW - i, SUMMARY, None)
     lines, _, panel = htop(height=20, history=hist)
-    assert len(lines) == 20 and panel.height == 14 and lines[-2] == ""
+    t = top(lines)
+    assert len(lines) == 20 and panel.height == 20 - t - 2 and lines[-2] == ""
 
 
 def test_htop_small_height_keeps_function_bar():
@@ -153,40 +167,42 @@ def test_htop_wheel_scroll_moves_visible_rows():
     for i in range(30):
         hist.record(NOW - i * 300, {"five_hour": {**SUMMARY["five_hour"], "used": float(i)}}, None)
     # Recorded oldest first, so the newest row (29.0) is on top and 0.0 is the oldest.
-    lines, _, panel = htop(height=12, history=hist, summary=PLAN_ONLY)
-    assert lines[4].split()[1] == "29.0"
+    lines, _, panel = htop(height=14, history=hist, summary=PLAN_ONLY)
+    t = top(lines)
+    assert lines[t + 1].split()[1] == "29.0"
     panel.scroll(3)
-    lines2, _, _ = htop(height=12, history=hist, panel=panel, summary=PLAN_ONLY)
-    assert lines2[4].split()[1] == "26.0"
+    lines2, _, _ = htop(height=14, history=hist, panel=panel, summary=PLAN_ONLY)
+    assert lines2[t + 1].split()[1] == "26.0"
     panel.scroll(1000)
-    lines3, _, _ = htop(height=12, history=hist, panel=panel, summary=PLAN_ONLY)
+    lines3, _, _ = htop(height=14, history=hist, panel=panel, summary=PLAN_ONLY)
     assert lines3[-2].split()[1] == "0.0"  # clamped: the oldest row is the last one shown
     assert panel.scroll_v == panel.max_scroll == 30 - panel.height
 
 
 def test_htop_status_states():
-    def status(**kw):
-        return htop(**kw)[0][3]
-    assert "Updating…" in status(fetching=True)
-    assert "Rate limited · next" in status(held=True, failures=1)
-    assert "Retry 4m56s (2× failed)" in status(failures=2)
-    assert "Login" not in status(tokens=None)
-    assert "Login ?" in status(tokens={"relogin_at": None})
-    assert "Login expired" in status(tokens={"relogin_at": NOW - 1})
+    def text(**kw):
+        return "\n".join(strip(htop(width=120, **kw)[0]))
+    assert "Updates: 0 ok · 0 failed · updating…" in text(fetching=True)
+    assert "rate limited, next 4m56s" in text(held=True, failures=1)
+    assert "retry 4m56s" in text(failures=2)
+    assert "Sign-in:" not in text(tokens=None)
+    assert "Sign-in: ? left" in text(tokens={"relogin_at": None})
+    assert "Sign-in: expired · restart to sign in" in text(tokens={"relogin_at": NOW - 1})
 
 
 def test_htop_colours():
     lines, _, _ = htop(st=views.Style(True), height=12, tokens={"relogin_at": NOW + 2 * D})
     assert "\x1b[31m" in lines[1]       # 7-day at 91% is red
     assert "\x1b[32m" in lines[0]       # 5-hour at 24% is green
-    assert "\x1b[31m2d0h" in lines[3]   # login under 3 days is red
-    assert "\x1b[30;46m" in lines[4]    # panel header black on teal
+    assert "\x1b[31m2d0h" in line_with(lines, "Sign-in:")   # sign-in under 3 days is red
+    assert "\x1b[36mSign-in:" in line_with(lines, "Sign-in:")  # htop-style cyan label
+    assert "\x1b[30;46m" in lines[top(lines)]    # panel header black on teal
     assert all(tui.visible_len(l) <= 60 for l in lines)
 
 
 def test_htop_no_data_yet():
     lines, _, _ = htop(summary=None, last_ok=None)
-    assert "waiting for first update" in lines[0] and "Updated never" in lines[1]
+    assert "waiting for first update" in lines[0] and "Updates: 0 ok" in "\n".join(lines)
 
 
 def test_htop_help_overlay_replaces_panel():
@@ -365,8 +381,8 @@ def test_nasty_error_never_breaks_any_layout(layout):
 
 def test_failure_reason_shown_in_every_layout():
     st = state(failures=2, error="connection refused by 127.0.0.1")
-    lines = views.render_htop(st, views.History(), tui.Panel(), 100, 12, PLAIN)
-    assert "Retry 4m56s (2× failed): connection refused by 127.0.0.1" in lines[3]
+    lines = views.render_htop(st, views.History(), tui.Panel(), 200, 12, PLAIN)
+    assert "retry 4m56s: connection refused by 127.0.0.1" in line_with(lines, "Updates:")
     assert "!retry 4m56s · connection refused by 127.0.0.1" in views.render_compact(st, 80, 24, PLAIN)[-1]
     assert "!retry 4m56s · connection refused by 127.0.0.1" in views.render_line(st, 120, 1, PLAIN)[0]
 

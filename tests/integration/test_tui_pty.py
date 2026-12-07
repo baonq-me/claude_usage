@@ -32,6 +32,8 @@ from claude_usage import console, views
 SUMMARY = {{"five_hour": {{"used": 24.0, "left": 76.0, "resets_at": None, "label": "5-hour"}},
            "seven_day": {{"used": 91.0, "left": 9.0, "resets_at": None, "label": "7-day"}}}}
 console._fetch = lambda: (SUMMARY, None)
+console._fetch_profile = lambda: ({{"name": "Alex Tran", "email": "alex@example.com", "plan": "Max 20x",
+                                   "tier": None, "org": "Example Co"}}, None)
 
 class Prefilled(views.History):
     def __init__(self, *a, **k):
@@ -258,3 +260,22 @@ def test_starting_in_compact_turns_mouse_off(app_factory):
     app.wait_for(b"r q l")
     on, off = app.raw.rfind(b"\x1b[?1000h"), app.raw.rfind(b"\x1b[?1000l")
     assert off > on
+
+
+def test_header_shows_account_beside_bars_then_stacks_when_narrow(app_factory):
+    app = app_factory(cols=110, rows=24)
+    app.wait_for(b"Max 20x")  # the profile is read right after the first usage update
+    app.pump(0.3)
+    screen = ANSI.sub(b"", app.raw)
+    assert b"Alex Tran a\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2@example.com" in screen  # masked email
+    assert b"alex@example.com" not in app.raw
+    # Two columns: the account meter is on the same row as the 5-hour bar.
+    row1 = app.raw[app.raw.rfind(b"\x1b[1;1H"):]
+    row1 = row1[:row1.find(b"\x1b[", 6)]
+    assert b"5-hour [" in row1 and b"Account:" in row1
+    app.resize(60, 24)
+    out = app.pump(0.8)
+    assert b"\x1b[2J" in out
+    row1 = out[out.rfind(b"\x1b[1;1H"):]
+    row1 = row1[:row1.find(b"\x1b[", 6)]
+    assert b"5-hour [" in row1 and b"Account:" not in row1  # stacked below the bars now

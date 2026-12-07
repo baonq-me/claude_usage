@@ -14,6 +14,11 @@ These are helpers shared by the test groups. They contain no tests.
   - `fail_first_usage` answers the first call with 401.
   - `usage_faults` queues answers such as `[(503, {}), (429, {"Retry-After": "60"})]`.
   - The default response includes a `limits[]` array with a Fable weekly row (`resets_at` in Unix seconds) and an Opus row, which the default settings hide.
+  - The default response includes `extra_usage` (enabled, $12.40 used of a $50.00 monthly limit, in cents).
+- **`GET /api/oauth/profile`:**
+  - Checks the Bearer token; `profile_url` gives the address.
+  - `profile` is the response (Alex Tran, alex@example.com, Example Co, plan "Max 20x").
+  - `profile_faults` queues answers like `usage_faults`, e.g. `[(401, {})]` to force a refresh.
 - **`requests`:** logs every request.
 
 ## `fault_proxy.py`

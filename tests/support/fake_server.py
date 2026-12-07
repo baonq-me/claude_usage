@@ -1,4 +1,4 @@
-"""Fake OAuth token + usage server on 127.0.0.1 (port 0) for integration tests."""
+"""Fake OAuth token + usage + profile server on 127.0.0.1 (port 0) for integration tests."""
 import base64
 import hashlib
 import json
@@ -12,7 +12,7 @@ def s256(verifier: str) -> str:
 
 
 class FakeServer:
-    """POST /v1/oauth/token and GET /api/oauth/usage, with a request log.
+    """POST /v1/oauth/token, GET /api/oauth/usage and GET /api/oauth/profile, with a request log.
 
     challenge: if set, authorization_code requests must carry a matching code_verifier.
     Otherwise the verifier is only recorded (check it afterwards with s256()).
@@ -20,6 +20,7 @@ class FakeServer:
     fail_first_usage: answer the first usage call with 401 to exercise refresh.
     usage_faults: queued (status, headers) answers for the next usage calls, e.g.
     [(503, {}), (429, {"Retry-After": "1"})], to simulate an overloaded server.
+    profile_faults: the same, for the next profile calls (e.g. [(401, {})] to force a refresh).
     """
 
     def __init__(self):
@@ -28,6 +29,7 @@ class FakeServer:
         self.bad_codes: set[str] = {"bad"}
         self.fail_first_usage = False
         self.usage_faults: list[tuple[int, dict]] = []
+        self.profile_faults: list[tuple[int, dict]] = []
         self.access_token: str | None = None
         self.refresh_token: str | None = None
         self.usage = {
@@ -42,6 +44,15 @@ class FakeServer:
                 {"kind": "weekly_scoped", "group": "weekly", "percent": 7, "resets_at": None,
                  "severity": "ok", "is_active": True, "scope": {"model": {"display_name": "Opus"}}},
             ],
+            # Pay-as-you-go credits, amounts in minor units (cents): $12.40 of $50.00.
+            "extra_usage": {"is_enabled": True, "monthly_limit": 5000, "used_credits": 1240,
+                            "utilization": 24.8, "currency": "USD"},
+        }
+        self.profile = {
+            "account": {"uuid": "acc-1", "email": "alex@example.com", "display_name": "Alex Tran",
+                        "full_name": "Alex Tran"},
+            "organization": {"uuid": "org-1", "name": "Example Co", "organization_type": "claude_max",
+                             "plan_display_name": "Max 20x", "rate_limit_tier": "default_claude_max_20x"},
         }
         self._usage_calls = 0
         self._lock = threading.Lock()
@@ -60,6 +71,10 @@ class FakeServer:
     @property
     def usage_url(self) -> str:
         return self.base + "/api/oauth/usage"
+
+    @property
+    def profile_url(self) -> str:
+        return self.base + "/api/oauth/profile"
 
     def start(self):
         self._thread.start()
@@ -101,6 +116,14 @@ class FakeServer:
             return 401, {"error": "unauthorized"}
         return 200, self.usage
 
+    def _profile(self, auth: str | None) -> tuple[int, dict] | tuple[int, dict, dict]:
+        if self.profile_faults:
+            status, headers = self.profile_faults.pop(0)
+            return status, {"error": "simulated"}, headers
+        if auth != f"Bearer {self.access_token}" or self.access_token is None:
+            return 401, {"error": "unauthorized"}
+        return 200, self.profile
+
     def _handler(self):
         server = self
 
@@ -138,6 +161,8 @@ class FakeServer:
                                             "headers": dict(self.headers)})
                     if self.path == "/api/oauth/usage":
                         self._reply(*server._usage(self.headers.get("Authorization")))
+                    elif self.path == "/api/oauth/profile":
+                        self._reply(*server._profile(self.headers.get("Authorization")))
                     else:
                         self._reply(404, {"error": "not found"})
 

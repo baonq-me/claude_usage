@@ -123,7 +123,7 @@ def test_persistent_fault_raises_after_three_attempts(signed_in, proxy, fault, e
 
 def test_persistent_truncation_is_an_error_not_a_crash(signed_in, proxy):
     proxy.default = "truncate"
-    data, error = console._fetch()
+    data, error = console._fetch()[:2]
     assert data is None and error
     assert proxy.log == ["truncate"] * 3
 
@@ -131,7 +131,7 @@ def test_persistent_truncation_is_an_error_not_a_crash(signed_in, proxy):
 @pytest.mark.parametrize("fault", ["reset", "close", "hang", "truncate"])
 def test_console_fetch_never_raises(signed_in, proxy, fault):
     proxy.default = fault
-    data, error = console._fetch()
+    data, error = console._fetch()[:2]
     assert data is None and isinstance(error, str) and error
 
 
@@ -140,7 +140,7 @@ def test_console_fetch_never_raises(signed_in, proxy, fault):
 def test_server_unreachable_is_refused_cleanly(signed_in, proxy):
     before = proxy.connections
     proxy.down()
-    data, error = console._fetch()
+    data, error = console._fetch()[:2]
     assert data is None and error
     assert proxy.connections == before  # refused: no connection was ever accepted
 
@@ -183,7 +183,7 @@ def test_random_packet_loss(signed_in, proxy):
     """30% of connections dropped at random (seeded): retries hide almost all of it."""
     proxy.drop_rate = 0.3
     proxy.drop_mode = "reset"
-    outcomes = [console._fetch() for _ in range(25)]
+    outcomes = [console._fetch()[:2] for _ in range(25)]
     ok = sum(1 for data, _ in outcomes if data is not None)
     assert ok >= 23  # a poll fails only if all 3 attempts drop (~2.7%)
     assert "reset" in proxy.log and "pass" in proxy.log
@@ -196,7 +196,7 @@ def test_mixed_bad_network(signed_in, proxy):
     for mode in ("reset", "hang", "truncate", "close"):
         proxy.drop_mode = mode
         for _ in range(3):
-            data, error = console._fetch()
+            data, error = console._fetch()[:2]
             assert (data is None) != (error is None)
 
 
@@ -259,7 +259,7 @@ def test_dns_failure_is_a_clean_error(signed_in, monkeypatch):
         raise socket.gaierror(socket.EAI_NONAME, "nodename nor servname provided")
 
     monkeypatch.setattr(socket, "getaddrinfo", no_dns)
-    data, error = console._fetch()
+    data, error = console._fetch()[:2]
     assert data is None and error
     assert calls.count("usage.unresolvable.invalid") == 3
 
@@ -276,12 +276,12 @@ def _expire_access_token():
 def test_refresh_during_outage_keeps_tokens_then_recovers(signed_in, proxy, server):
     before = _expire_access_token()
     proxy.down()
-    data, error = console._fetch()
+    data, error = console._fetch()[:2]
     assert data is None and error
     assert store.load(store.TOKENS)["refresh_token"] == before["refresh_token"]  # nothing lost
 
     proxy.up()
-    data, error = console._fetch()
+    data, error = console._fetch()[:2]
     assert data is not None and error is None
     after = store.load(store.TOKENS)
     assert after["refresh_token"] != before["refresh_token"]  # rotated and replaced
@@ -303,7 +303,7 @@ def test_lost_refresh_response_needs_a_new_sign_in(signed_in, proxy, server):
     """
     before = _expire_access_token()
     proxy.plan("reset_after_request")
-    data, error = console._fetch()
+    data, error = console._fetch()[:2]
     assert data is None and "refresh failed" in error and "invalid_grant" in error
     assert proxy.log[:2] == ["reset_after_request", "pass"]
     assert store.load(store.TOKENS)["refresh_token"] == before["refresh_token"]
@@ -359,7 +359,7 @@ def test_cli_over_lossy_link_succeeds(server, proxy, tmp_path):
                        env={**env, "PYTHONPATH": str(REPO)}, capture_output=True, text=True, timeout=20)
     assert p.returncode == 0, p.stderr
     assert "five_hour" in p.stdout and "seven_day" in p.stdout
-    assert proxy.log == ["reset", "pass", "close", "pass"]
+    assert proxy.log == ["reset", "pass", "close", "pass", "pass"]  # the last one reads the plan (profile)
 
 
 CONSOLE_SCRIPT = r"""

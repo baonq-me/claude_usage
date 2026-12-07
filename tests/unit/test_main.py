@@ -87,7 +87,7 @@ def test_main_console_mode(monkeypatch):
     run = mock.Mock(return_value=0)
     monkeypatch.setattr(cli.console, "run", run)
     assert cli.main(["--interval", "7"]) == 0
-    run.assert_called_once_with(7, layout="htop", mouse=True)
+    run.assert_called_once_with(7, layout="htop", mouse=True, show_email=False)
 
 
 @pytest.mark.parametrize("args, layout, mouse", [(["--layout", "compact"], "compact", True),
@@ -96,10 +96,11 @@ def test_main_layout_and_mouse_flags(monkeypatch, args, layout, mouse):
     monkeypatch.setattr(cli, "login", lambda: None)
     monkeypatch.setattr(cli.config, "LAYOUT", "htop")
     monkeypatch.setattr(cli.config, "MOUSE", True)
+    monkeypatch.setattr(cli.config, "SHOW_EMAIL", False)
     run = mock.Mock(return_value=0)
     monkeypatch.setattr(cli.console, "run", run)
     assert cli.main(args) == 0
-    run.assert_called_once_with(cli.config.POLL_INTERVAL_S, layout=layout, mouse=mouse)
+    run.assert_called_once_with(cli.config.POLL_INTERVAL_S, layout=layout, mouse=mouse, show_email=False)
 
 
 def test_main_rejects_unknown_layout(capsys):
@@ -127,3 +128,36 @@ def test_login_retries_network_error(default_config, monkeypatch):
     assert cli.login(read=read, out=out)["access_token"] == "at-1"
     assert [c.kwargs["json"]["code"] for c in post.call_args_list] == ["c1", "c1"]
     assert not any("error:" in o for o in outs)
+
+
+def test_main_show_email_flag(monkeypatch):
+    monkeypatch.setattr(cli, "login", lambda: None)
+    run = mock.Mock(return_value=0)
+    monkeypatch.setattr(cli.console, "run", run)
+    cli.main(["--show-email"])
+    assert run.call_args.kwargs["show_email"] is True
+
+
+def test_once_prints_plan_but_nothing_personal(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "login", lambda: None)
+    monkeypatch.setattr(cli.usage, "fetch_raw", lambda: {"five_hour": {"utilization": 1}, "seven_day": {"utilization": 2}})
+    monkeypatch.setattr(cli.profile, "fetch_raw", lambda: {
+        "account": {"uuid": "a", "email": "alex@example.com", "display_name": "Alex Tran"},
+        "organization": {"uuid": "o", "name": "Example Co", "plan_display_name": "Max 20x"}})
+    assert cli.main(["--once"]) == 0
+    out = capsys.readouterr().out
+    assert "plan       Max 20x" in out
+    assert "Alex" not in out and "alex@" not in out and "Example Co" not in out
+
+
+def test_once_works_when_profile_fails(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "login", lambda: None)
+    monkeypatch.setattr(cli.usage, "fetch_raw", lambda: {"five_hour": {"utilization": 1}, "seven_day": {"utilization": 2}})
+
+    def boom():
+        raise cli.oauth.AuthError("profile request failed: HTTP 503")
+
+    monkeypatch.setattr(cli.profile, "fetch_raw", boom)
+    assert cli.main(["--once"]) == 0
+    out = capsys.readouterr().out
+    assert "five_hour" in out and "plan" not in out

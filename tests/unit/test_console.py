@@ -124,3 +124,21 @@ def test_plain_line_includes_fable(monkeypatch, capsys):
         console._run_plain(5)
     out = capsys.readouterr().out
     assert "Fable 7-day 40.0% used (resets 2099-01-03T09:00:00Z)" in out
+
+
+def test_plain_line_has_plan_but_no_name_or_email(monkeypatch, capsys):
+    class _Stop(Exception):
+        pass
+
+    def _stop(_):
+        raise _Stop
+
+    monkeypatch.setattr(console, "_fetch", lambda: (SUMMARY, None))
+    monkeypatch.setattr(console, "_fetch_profile", lambda: ({"name": "Alex Tran", "email": "alex@example.com",
+                                                            "plan": "Max 20x", "tier": None, "org": "Example Co"}, None))
+    monkeypatch.setattr(console.time, "sleep", _stop)
+    with pytest.raises(_Stop):
+        console._run_plain(5)
+    out = capsys.readouterr().out
+    assert "plan Max 20x" in out
+    assert "Alex" not in out and "alex@" not in out and "Example Co" not in out
