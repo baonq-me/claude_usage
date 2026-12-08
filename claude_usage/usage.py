@@ -41,11 +41,25 @@ def fetch_raw() -> dict:
 
 
 def _iso(value) -> str | None:
-    """resets_at comes as an ISO string or as Unix seconds; return ISO (or None)."""
-    if isinstance(value, str) and value:
-        return value
+    """resets_at as ISO text, or None when missing or unusable. Never raises.
+
+    The server sends an ISO string or Unix time. Unix time may come as a number or as
+    digits in a string, in seconds or milliseconds (anything above 10^11 is taken as ms).
+    """
+    if isinstance(value, str):
+        value = value.strip()
+        if not value:
+            return None
+        if not value.lstrip("-").replace(".", "", 1).isdigit():
+            return value  # ISO (or something else; the views show "?" if it won't parse)
+        value = float(value)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return dt.datetime.fromtimestamp(value, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if value > 1e11:
+            value /= 1000.0
+        try:
+            return dt.datetime.fromtimestamp(value, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except (OverflowError, OSError, ValueError):
+            return None
     return None
 
 

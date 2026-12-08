@@ -56,7 +56,7 @@ def test_main_once(default_config, monkeypatch, capsys):
     assert cli.main(["--once"]) == 0
     out = capsys.readouterr().out
     assert "five_hour  used  10.0%  left  90.0%  resets R1" in out
-    assert "seven_day  used   0.0%  left 100.0%  resets None" in out
+    assert "seven_day  used   0.0%  left 100.0%  resets unknown" in out
 
 
 def test_main_once_raw(default_config, monkeypatch, capsys):
