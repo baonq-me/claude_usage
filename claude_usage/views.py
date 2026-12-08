@@ -124,9 +124,24 @@ def short_when(ts, now: float) -> str:
     return f"{when:%d %b}" if when.timestamp() - now > 6 * 86400 else f"{when:%a %H:%M}"
 
 
-def until(ts, now: float) -> str:
+IDLE = "idle"      # the 5-hour window starts with the first message; until then there is no reset time
+NO_RESET = "–"     # another window without a reset time
+UNKNOWN = "?"      # a reset time in a format we can't read
+
+
+def until(ts, now: float, key: str | None = None) -> str:
+    """Countdown to a window's reset, or a word saying why there is none."""
+    if ts is None or ts == "":
+        return IDLE if key == "five_hour" else NO_RESET
     when = parse_ts(ts)
-    return short_span(when.timestamp() - now) if when else "?"
+    return short_span(when.timestamp() - now) if when else UNKNOWN
+
+
+def reset_label(key: str, ts) -> str:
+    """Reset time for log and --once output: the ISO text, or why there is none."""
+    if ts is None or ts == "":
+        return "not started" if key == "five_hour" else "unknown"  # the 5-hour window starts with the next message
+    return str(ts)
 
 
 def _label(key: str, w: dict) -> str:
@@ -369,7 +384,7 @@ def bar_meters(state: State, width: int, st: Style) -> list[str]:
     if not summary:
         return [st.dim(" waiting for first update…")]
     lw = max([6] + [len(_label(k, w)) for k, w in summary.items()])
-    return [_meter(_label(k, w), lw, w["used"], f"{w['used']:.1f}% {until(w['resets_at'], state.now)}", width, st)
+    return [_meter(_label(k, w), lw, w["used"], f"{w['used']:.1f}% {until(w['resets_at'], state.now, k)}", width, st)
             for k, w in summary.items()]
 
 
@@ -429,7 +444,7 @@ def render_compact(state: State, width: int, height: int, st: Style) -> list[str
         bar = st.level(w["used"], "█" * filled) + st.dim("░" * (bar_w - filled))
         when = short_when(w["resets_at"], state.now)
         lines.append(f"{_label(key, w):<{lw}} {bar} {w['used']:>3.0f}% {st.dim('│')} "
-                     f"{until(w['resets_at'], state.now):>6}  {st.dim(when)}")
+                     f"{until(w['resets_at'], state.now, key):>6}  {st.dim(when)}")
     updated = dt.datetime.fromtimestamp(state.last_ok).strftime("%H:%M") if state.last_ok else "--:--"
     footer = [updated, schedule_part(state, st, short=True), login_part(state, st, short=True), "r q l"]
     lines.append(st.dim(" · ").join(p for p in footer if p))
@@ -441,7 +456,7 @@ def render_line(state: State, width: int, height: int, st: Style) -> list[str]:
     parts = []
     for key, w in summary.items():
         pct = st.level(w["used"], f"{w['used']:.0f}%")
-        parts.append(f"{SHORT.get(key, _label(key, w))} {pct} {until(w['resets_at'], state.now)}")
+        parts.append(f"{SHORT.get(key, _label(key, w))} {pct} {until(w['resets_at'], state.now, key)}")
     parts = parts or ["waiting…"]
     tail = schedule_part(state, st, short=True)
     login = login_part(state, st, short=True)

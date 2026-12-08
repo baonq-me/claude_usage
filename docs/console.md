@@ -64,6 +64,14 @@ A single status-bar line. `login …` is added only when less than 3 days are le
 - **If the refresh reply is lost** after the server has already rotated the refresh token, the old token stops working. The console shows `refresh failed … invalid_grant`, and you need to restart and sign in again. No client can avoid this.
 - The settings are in [configuration.md](configuration.md).
 
+## When there is no countdown
+
+| Shown | Meaning |
+|---|---|
+| `idle` | The 5-hour window hasn't started: the server sends no reset time until your next message starts a new window. In `--once` and log lines it reads `resets not started` |
+| `–` | Another window (7-day, Fable…) without a reset time. In `--once` and log lines it reads `resets unknown` |
+| `?` | The server sent a reset time in a format the tool can't read. `--once --raw` shows the raw value |
+
 ## Keys and mouse
 
 | Key | Mouse | Action |

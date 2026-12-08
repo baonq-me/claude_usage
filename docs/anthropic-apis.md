@@ -110,7 +110,7 @@ Response fields used (the shape comes from Claude Code's schema; anything else i
 
 | Field | Meaning | Used as |
 |---|---|---|
-| `five_hour.utilization`, `.resets_at` | % of the 5-hour window used (0–100), reset time (ISO) | `five_hour` meter |
+| `five_hour.utilization`, `.resets_at` | % of the 5-hour window used (0–100), reset time (ISO). `resets_at` is null while the window hasn't started (no message yet) | `five_hour` meter (`idle` when null) |
 | `seven_day.utilization`, `.resets_at` | the same for the 7-day window | `seven_day` meter |
 | `limits[]` with `kind == "weekly_scoped"` | per-model weekly windows: `percent`, `percent_precise`, `resets_at` (ISO or Unix seconds), `scope.model.display_name`, plus `group`, `severity`, `is_active` | `fable_7d` and other models picked by `CLAUDE_MODEL_LIMITS` (default `Fable`), matched at the start of the name like Claude Code's `/^fable\b/i` |
 | `extra_usage` | `is_enabled`, `used_credits`, `monthly_limit`, `utilization`, `currency`. Amounts are in **minor units** (cents for USD) | `Extra usage:` meter |

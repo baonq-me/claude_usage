@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(raw, indent=2))
         else:
             for name, w in usage.summarize(raw).items():
-                print(f"{name:10} used {w['used']:5.1f}%  left {w['left']:5.1f}%  resets {w['resets_at']}")
+                print(f"{name:10} used {w['used']:5.1f}%  left {w['left']:5.1f}%  resets {views.reset_label(name, w['resets_at'])}")
             plan = _plan()
             if plan:  # the plan only: --once output may be logged, so no name or email
                 print(f"{'plan':10} {plan}")

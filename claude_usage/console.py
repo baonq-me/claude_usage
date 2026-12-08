@@ -183,7 +183,7 @@ def _run_plain(interval: int) -> None:
             print(f"{stamp} error: {poller.error} (retrying in {wait})", flush=True)
         else:
             parts = [f"{_label(k, w)}{' 7-day' if w.get('weekly') else ''} {w['used']:.1f}% used "
-                     f"(resets {w['resets_at']})" for k, w in poller.summary.items()]
+                     f"(resets {views.reset_label(k, w['resets_at'])})" for k, w in poller.summary.items()]
             relogin = relogin_text(_login_status(), time.time())
             plan = (prof.summary or {}).get("plan")
             extra = ([f"plan {plan}"] if plan else []) + ([relogin] if relogin else [])

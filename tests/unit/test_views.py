@@ -116,7 +116,7 @@ def test_htop_bar_length_tracks_percent_and_is_clamped(used, filled):
     s = {"five_hour": {"used": used, "left": 0, "resets_at": None, "label": "5-hour"}}
     lines, _, _ = htop(width=60, summary=s)
     inner = lines[0][lines[0].index("[") + 1:lines[0].rindex("]")]
-    text = f"{used:.1f}% ?"
+    text = f"{used:.1f}% idle"  # 5-hour window with no reset time
     assert len(inner) == 60 - 1 - 6 - 1 - 2 == 50
     assert inner.endswith(text)
     assert inner.count("|") == min(filled, 50 - len(text) - 1)  # always a space before the number
