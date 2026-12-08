@@ -1,4 +1,8 @@
-"""Unit tests for claude_usage.usage (HTTP mocked)."""
+"""Usage fetch: 401 refresh, 429 hold, summarize.
+
+Checks: Usage headers, 401 then refresh then retry, errors, `summarize`, 429 raises
+`RateLimited` with the right hold (Retry-After, default 5 min, cap 1 h) and no retry.
+"""
 import time
 from unittest import mock
 

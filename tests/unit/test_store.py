@@ -1,4 +1,7 @@
-"""Unit tests for the in-memory store."""
+"""The in-memory secret store.
+
+Checks: Copies on save/load, delete, clear.
+"""
 from claude_usage import store
 
 

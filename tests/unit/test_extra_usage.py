@@ -1,4 +1,9 @@
-"""Unit tests for usage.extra_usage (pay-as-you-go credits; amounts arrive in minor units)."""
+"""Extra-usage spend and currency units.
+
+Checks: `usage.extra_usage`: minor to major units (USD cents, JPY 0 and KWD 3 decimals),
+currency case and USD fallback, disabled, null or zero limit, computed percentage, negative
+and bool values ignored, missing or non-dict `extra_usage`.
+"""
 import pytest
 
 from claude_usage import usage

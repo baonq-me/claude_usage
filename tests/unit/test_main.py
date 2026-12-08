@@ -1,4 +1,7 @@
-"""Unit tests for the CLI login loop and main() (HTTP mocked)."""
+"""CLI flags, code retries and exit codes.
+
+Checks: Code retries, `main()` modes and exit codes.
+"""
 from unittest import mock
 
 import pytest

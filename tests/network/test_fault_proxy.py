@@ -1,4 +1,9 @@
-"""Self-tests for FaultProxy: each fault mode, against the real FakeServer, via requests."""
+"""The fault-injection proxy itself, mode by mode.
+
+Checks: Every fault mode against the real fake server (pass, reset, close, hang, slow,
+truncate, reset_after_request, delay), `down()`/`up()` on the same port, `plan()` order, a
+seeded drop rate, unknown modes rejected, and a quick `stop()` with a hanging client.
+"""
 import json
 import threading
 import time

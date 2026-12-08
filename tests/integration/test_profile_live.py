@@ -1,4 +1,9 @@
-"""Profile and extra usage over real HTTP to the fake server on 127.0.0.1."""
+"""Profile and extra usage over real HTTP to the fake server.
+
+Checks: Sign-in, then `profile.fetch_raw` + `summarize` (Alex Tran, Max 20x, Example Co),
+401 then refresh with rotation, 503 retried, 429 `RateLimited` without retry, errors without
+the body, `extra_usage` from the usage body ($12.40 of $50.00).
+"""
 import pytest
 
 from claude_usage import config, oauth, profile, store, usage

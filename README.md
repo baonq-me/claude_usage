@@ -65,7 +65,7 @@ Without a terminal, it reads the code from stdin and prints one line per update.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest   # 706 tests in unit/, integration/ and network/, about 32 s, no internet
+pytest   # unit/, integration/ and network/, no internet; counts in tests/README.md
 ```
 
 ## Docs

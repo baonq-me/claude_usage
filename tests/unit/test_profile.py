@@ -1,4 +1,10 @@
-"""Unit tests for claude_usage.profile (HTTP mocked)."""
+"""Account profile parsing and fetch, email masking.
+
+Checks: Profile `summarize` (full, minimal, empty, wrong types, not a dict), display name
+before full name, `plan_display_name` rule and `organization_type` fallback, cleaning and
+length caps, email check, `mask_email`, `fetch_raw` headers, 401 then refresh then retry,
+429 `RateLimited`, errors that never include the body, invalid JSON.
+"""
 import time
 from unittest import mock
 

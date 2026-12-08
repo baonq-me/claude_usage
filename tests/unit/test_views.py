@@ -1,4 +1,9 @@
-"""Unit tests for the console layouts (htop, compact, line), the layout cycle, history and input mapping."""
+"""Console layouts, history, F2 cycle and input-to-action mapping.
+
+Checks: The three layouts at many sizes (never wider or taller than the terminal), htop
+meters and bars, the history panel and scrolling, status states, colours, help, the F2 cycle
+order, keys, wheel and function-bar clicks to actions.
+"""
 import re
 
 import pytest

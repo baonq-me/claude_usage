@@ -1,4 +1,8 @@
-"""Unit tests for net: timeouts, retry on transient failures, backoff, Retry-After (HTTP mocked)."""
+"""HTTP retries, backoff, Retry-After and timeouts.
+
+Checks: Retry on each transient error, giving up, doubling backoff, 5xx retried, 4xx and 429
+not, `Retry-After` honoured and capped, split connect/read timeouts.
+"""
 from unittest import mock
 
 import pytest

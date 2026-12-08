@@ -1,4 +1,9 @@
-"""Unit tests for per-model weekly limits (limits[] rows of kind "weekly_scoped"), e.g. Fable."""
+"""Fable and other per-model weekly limits from limits[].
+
+Checks: Fable and other per-model weekly rows from `limits[]`: added after the plan windows,
+`percent_precise` preferred, epoch or ISO `resets_at`, malformed rows skipped, name matching
+(case, start of name only), the `CLAUDE_MODEL_LIMITS` list, `*` and empty, duplicates.
+"""
 import pytest
 
 from claude_usage import config, usage
