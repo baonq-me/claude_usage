@@ -7,3 +7,6 @@ tokens.json
 pending.json
 .pytest_cache/
 .DS_Store
+# local developer credentials (e.g. the GitHub token used for git push); never committed
+.env
+.env.*
