@@ -28,6 +28,12 @@
 - Every folder has a `README.md`. Documentation goes in `docs/` as Markdown. Keep `README.md` short: what this is, why it exists, how to use it.
 - Changelog: one file per day in `changelog/YYYY-MM-DD.md`. Add each change under that day's Added/Changed/Fixed sections.
 - Commit as `baonq-me <quocbao747@gmail.com>`. Message format: `module: what changed`.
+- Work on a branch for every change, never directly on `main`:
+  1. Branch from an up-to-date `main`, named `<module>/<short-description>` (e.g. `console/account-header`).
+  2. Make and commit the change there (code, tests, docs and the changelog together).
+  3. Test and verify on the branch: the full `pytest` suite must pass, plus a manual check where it applies (e.g. render the screen, run the CLI).
+  4. Merge into `main` only after that, with `git merge --no-ff <branch>` and message `merge: <branch>`, then delete the branch.
+  5. Push only when asked.
 
 ## Run
 ```bash
