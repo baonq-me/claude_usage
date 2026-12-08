@@ -34,7 +34,7 @@
   2. Make and commit the change there (code, tests, docs and the changelog together).
   3. Test and verify on the branch: the full `pytest` suite must pass, plus a manual check where it applies (e.g. render the screen, run the CLI).
   4. Merge into `main` only after that, with `git merge --no-ff <branch>` and message `merge: <branch>`, then delete the branch.
-  5. Push only when asked.
+  5. When the work is done, commit everything and push `main` to `origin`. No need to ask first.
 
 ## Run
 ```bash
