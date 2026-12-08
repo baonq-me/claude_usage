@@ -1,4 +1,10 @@
-"""Unit tests for the htop-style header: bar meters left, account/session text meters right."""
+"""The htop header: text meters, two columns, stacking.
+
+Checks: The htop header: text meter order and values (account, masked or full email, plan,
+extra usage in USD/JPY/KWD/EUR, sign-in, updates, uptime), two columns at 96–200 columns,
+stacking at 40–95, long values cut, every size fits, the compact account line has no email,
+the line layout shows no account.
+"""
 import re
 
 import pytest

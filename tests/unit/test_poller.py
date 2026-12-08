@@ -1,4 +1,9 @@
-"""Unit tests for the console's update schedule: backoff after failures, recovery, keeping last data."""
+"""Usage update schedule: backoff, recovery, rate-limit hold.
+
+Checks: Console schedule with a fake clock: backoff 15/30/60 s… up to the interval, last
+numbers kept, recovery, an hour-long outage, rate-limit hold (even `r` waits), background
+worker never raises.
+"""
 import pytest
 
 from claude_usage import config, console

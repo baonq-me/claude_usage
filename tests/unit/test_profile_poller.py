@@ -1,4 +1,9 @@
-"""Unit tests for when the account profile is read: after the first usage update, then every 24 h."""
+"""When the profile is read: after the first update, then every 24 h.
+
+Checks: When the profile is read: after the first usage update, then every 24 h; gentle
+retry (15 min, doubling, at most 24 h); 429 hold; error cleaning; Poller ok/failed counts
+and extra usage; State fields.
+"""
 import pytest
 
 from claude_usage import config, console

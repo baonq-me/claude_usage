@@ -1,4 +1,8 @@
-"""Unit tests for claude_usage.console (no terminal, no network)."""
+"""No-terminal loop, re-login text and fetch errors.
+
+Checks: `_fmt_span`, `relogin_text`, the no-terminal loop (including the Fable part), fetch
+error wrapping.
+"""
 import time
 
 import pytest

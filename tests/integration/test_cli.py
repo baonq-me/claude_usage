@@ -1,4 +1,10 @@
-"""End-to-end: run `python -m claude_usage` as a subprocess against the fake server."""
+"""The CLI as a subprocess against the fake server.
+
+Checks: `python -m claude_usage --once` and `--once --raw` as a subprocess. `--once` shows
+the `fable_7d` line, and `CLAUDE_MODEL_LIMITS` controls which model rows appear. A bad code
+3 times or an empty stdin exits 1. No new files in the working folder or repo, and no
+secrets in the output.
+"""
 import json
 import os
 import pathlib

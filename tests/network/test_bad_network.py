@@ -1,4 +1,11 @@
-"""Bad-network integration tests: real sockets through FaultProxy to FakeServer, real package code.
+"""Bad networks: drops, hangs, outages, loss, 429/5xx, DNS.
+
+Checks: Single faults hidden by a retry; poor wifi (slow, high latency); persistent faults
+end in clean, time-bounded errors; outages and reconnect, a flapping link and a running
+process that recovers; seeded random packet loss; 5xx retried, `Retry-After` waited out, 429
+held without hammering; DNS failure; refresh during an outage and a lost refresh reply;
+sign-in over a lossy link; the CLI with the server down; a console that quits at once while
+a request hangs.
 
 Covers dropped/reset connections, poor wifi (slow, delayed), hung servers, cut-off responses,
 outages and reconnect, random packet loss, overloaded servers (429/5xx), DNS failure, token

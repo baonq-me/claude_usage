@@ -1,4 +1,11 @@
-"""The real full-screen console in a pseudo-terminal: mouse wheel, clicks, F2 cycle, resize, restore.
+"""The full-screen console in a real pseudo-terminal.
+
+Checks: The real full-screen console in a pseudo-terminal, with a fake fetch and a
+pre-filled history: SGR mouse wheel and keys scroll the history, a click on `F10Quit` quits,
+`F2`/`l`/a click on `F2Layout` cycles htop → compact → line, resize redraws, help opens and
+closes, `--no-mouse`, and the terminal is restored after `q` and SIGTERM. The account
+(masked email) sits beside the bars at 110 columns and moves below them after a resize to
+60.
 
 The child process runs console.run() with a fake fetch (no network, no sign-in) and a history
 pre-filled with 40 rows, so there is something to scroll. Input is written to the pty master

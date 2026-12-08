@@ -1,4 +1,8 @@
-"""In-process integration: real requests against the fake server on 127.0.0.1."""
+"""Sign-in, usage and refresh over real HTTP, in process.
+
+Checks: Sign-in with PKCE enforced by the server, usage fetch, 401 then refresh with token
+rotation, `relogin_at`, never asking for `user:inference`.
+"""
 import urllib.parse
 
 import pytest

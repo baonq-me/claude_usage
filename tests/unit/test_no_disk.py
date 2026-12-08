@@ -1,4 +1,7 @@
-"""Secrets stay in memory: a full login + usage + refresh flow writes nothing to disk."""
+"""No file is written during a full sign-in, fetch and refresh.
+
+Checks: Full sign-in, fetch and refresh with every file write made to fail.
+"""
 import builtins
 import io
 import os

@@ -1,4 +1,9 @@
-"""Unit tests for claude_usage.oauth (HTTP mocked)."""
+"""Short sign-in link, code exchange, refresh and re-login rules.
+
+Checks: Short link (scope bitmask, extra scopes, fallbacks), `start_login`, `finish_login`
+(state rules, errors), `_to_tokens` re-login rules, refresh, `get_valid_tokens`, errors that
+never echo secrets, `user:inference` refused.
+"""
 import base64
 from pathlib import Path
 import hashlib

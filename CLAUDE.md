@@ -19,6 +19,7 @@
 - Scope is usage-only. Never add the `user:inference` scope, and never call model or inference endpoints.
 - Secrets (tokens, PKCE verifier) live in memory only. Never write them to disk, files, caches or logs. This project is a demonstration of reading usage.
 - Personal data (account name, email, organization) is shown only in the full-screen console, never in `--once` or no-terminal output, and the email is masked unless `--show-email`.
+- After adding or removing tests, run `python -m tests.counts --write` so the count tables in the test READMEs stay current (`tests/unit/test_counts.py` fails otherwise). Give every test file a module docstring: a short first line, then a `Checks:` paragraph.
 - Tests never touch the network. Use mocks, the fake local server, or `tests/support/fault_proxy.py` for bad-network cases.
 - All HTTP goes through `net.py`, never `requests` directly, so timeouts and retries apply everywhere.
 - Refresh tokens can rotate, so replace the stored record right after every refresh.
@@ -41,4 +42,5 @@ source .venv/bin/activate
 python -m claude_usage            # sign in, then live console
 python -m claude_usage --once     # sign in, print once
 pip install -r requirements-dev.txt && pytest   # tests
+python -m tests.counts --write                  # refresh the test-count tables
 ```

@@ -1,4 +1,9 @@
-"""Unit tests for claude_usage.tui: decoder, panel, function bar, text helpers, diff screen, terminal (pty)."""
+"""Terminal engine: decoder, panel, function bar, screen, terminal.
+
+Checks: Terminal engine: key/F-key/SGR mouse decoding (every split point), `Panel` scroll
+clamp, `FunctionBar` hit/render, `fit`/`visible_len`, diff `Screen`, `Terminal`
+enter/restore on a pty (SIGWINCH, SIGTERM, handlers put back).
+"""
 import os
 import re
 import signal
