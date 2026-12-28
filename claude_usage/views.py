@@ -326,10 +326,8 @@ def alert_text(state: State, room: int | None = None) -> str | None:
 
 def meter_extra(state: State, st: Style) -> str | None:
     e = state.extra
-    if e is None:
-        return None
-    if not e.get("enabled"):
-        return st.dim("off")
+    if e is None or not e.get("enabled"):
+        return None  # nothing to show, so no row
     cur = e.get("currency") or "USD"
     used, limit, pct = e.get("used"), e.get("limit"), e.get("pct")
     if used is None:

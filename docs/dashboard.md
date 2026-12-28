@@ -8,12 +8,12 @@ The dashboard is on `http://127.0.0.1:8765`, for this computer only. There are t
 | `python -m claude_usage serve` | Only the dashboard | Opened for you | `Ctrl-C` |
 
 - Beside the console, both share one sign-in and one usage request per update, so the numbers and alerts are the same.
-- If the port is taken, the console runs without the dashboard and says so. `serve` stops with an error.
+- If the port is taken, the next free one is used (8766, 8767, …). The console header, or `serve`, shows the real address.
 - Without a terminal, only `serve` runs the dashboard.
 
 | Option | What it does |
 |---|---|
-| `--port N` | Use another port (also `CLAUDE_USAGE_PORT`) |
+| `--port N` | The port to try first (also `CLAUDE_USAGE_PORT`) |
 | `--no-web` | Run the console without the dashboard (also `CLAUDE_USAGE_WEB=0`) |
 | `--no-browser` | With `serve`: only print the address |
 | `--interval N` | Seconds between usage updates (default 300) |

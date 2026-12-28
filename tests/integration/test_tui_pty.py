@@ -6,7 +6,7 @@ pre-filled history: SGR mouse wheel and keys scroll the history, a click on `F10
 closes, `--no-mouse`, and the terminal is restored after `q` and SIGTERM. The account
 (masked email) sits beside the bars at 110 columns and moves below them after a resize to
 60. With the web dashboard beside it: same numbers with one request per update, `r` at most
-once in 3 seconds, logs read only once the page is opened, busy port, `--no-web`, and the
+once in 3 seconds, logs read only once the page is opened, the next port when one is taken, `--no-web`, and the
 port is free after `q` and SIGTERM.
 
 The child process runs console.run() with a fake fetch (no network, no sign-in) and a history
@@ -353,16 +353,33 @@ def test_logs_are_not_read_until_the_page_is_opened(app_factory):
     assert app.finish() == 0 and b"requests 1 log reads 0" in app.raw
 
 
-def test_busy_port_leaves_only_the_dashboard_out(app_factory):
+def test_busy_port_moves_the_dashboard_to_the_next_one(app_factory):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         s.listen()
-        port = s.getsockname()[1]
-        app = app_factory(cols=120, argv=["--port", str(port)])
+        taken = s.getsockname()[1]
+        app = app_factory(cols=120, argv=["--port", str(taken)])
         app.wait_for(b"21.0%")
-        assert f"Web: off · port {port} is in use".encode() in app.raw
+        port = int(re.search(rb"Web: http://127\.0\.0\.1:(\d+)", app.raw).group(1))
+        assert port != taken and "Claude usage" in page(port)
         app.send(b"q")
         assert app.finish() == 0
+
+
+def test_two_consoles_get_a_dashboard_each(app_factory):
+    want = free_port()
+    ports = []
+    for _ in range(2):
+        app = app_factory(cols=120, argv=["--port", str(want)])
+        app.wait_for(b"21.0%")
+        ports.append(int(re.search(rb"Web: http://127\.0\.0\.1:(\d+)", app.raw).group(1)))
+    assert ports[0] == want != ports[1] and all("Claude usage" in page(p) for p in ports)
+
+
+def test_unusable_port_leaves_only_the_dashboard_out(app_factory):
+    app = app_factory(cols=120, argv=["--port", "99999"])
+    app.wait_for(b"21.0%")
+    assert "Web: off · can't use port 99999".encode() in app.raw
 
 
 def test_no_web_starts_no_server(app_factory):

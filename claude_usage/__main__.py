@@ -8,7 +8,6 @@ Each run signs in from scratch: tokens are kept in memory only, so they are gone
 when the program exits.
 """
 import argparse
-import errno
 import json
 import sys
 import threading
@@ -49,14 +48,16 @@ def _plan() -> str | None:
 
 
 def _serve(a) -> int:
-    """The web dashboard. The port is taken before the sign-in, so a busy one fails at once."""
+    """The web dashboard. The port is taken before the sign-in, so an unusable one fails at once."""
     try:
-        server = web.Server(a.port, web.Dashboard(a.interval, a.method, folder=imports.Folder(a.data_dir, a.machine)))
+        server = web.open_server(a.port, web.Dashboard(a.interval, a.method, folder=imports.Folder(a.data_dir, a.machine)))
     except (OSError, OverflowError) as e:
         print(f"error: can't use port {a.port}: {e}. Choose another with --port", file=sys.stderr)
         return 1
     try:
         login()
+        if a.port and server.server_address[1] != a.port:
+            print(f"Port {a.port} is in use, so another one was picked.")
         print(f"Dashboard: {server.url} (this computer only). Ctrl-C stops it.", flush=True)
         if not a.no_browser:
             # in a thread: a text browser runs until it is closed, and needs the server to answer
@@ -68,18 +69,17 @@ def _serve(a) -> int:
 
 
 def _console(a) -> int:
-    """The live console, with the web dashboard beside it. A busy port only leaves the dashboard out."""
+    """The live console, with the web dashboard beside it. A busy port moves it to the next free one."""
     options = dict(layout=a.layout, mouse=not a.no_mouse, show_email=a.show_email, method=a.method)
     if a.no_web or not (sys.stdin.isatty() and sys.stdout.isatty()):
         login()
         return console.run(a.interval, **options)
     folder = imports.Folder(a.data_dir, imports.machine_name(a.machine))
     try:
-        server = web.Server(a.port, web.Dashboard(a.interval, a.method, lazy=True, folder=folder))
-    except (OSError, OverflowError) as e:
-        why = f"port {a.port} is in use" if getattr(e, "errno", None) == errno.EADDRINUSE else f"can't use port {a.port}"
+        server = web.open_server(a.port, web.Dashboard(a.interval, a.method, lazy=True, folder=folder))
+    except (OSError, OverflowError):
         login()
-        return console.run(a.interval, **options, web=f"off · {why}")
+        return console.run(a.interval, **options, web=f"off · can't use port {a.port}")
     with web.beside_console(server):
         login()
         return console.run(a.interval, **options, board=server.dashboard, web=server.url)
@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--method", choices=shapes.METHOD_CHOICES, default=config.METHOD,
                    help="how early-limit alerts are estimated: pace uses live readings only; routine, odds and "
                         "all (two must agree) also read token counts from Claude Code's local logs (default %(default)s)")
-    p.add_argument("--port", type=int, default=config.PORT, help="port of the web dashboard, on this computer only (default %(default)s)")
+    p.add_argument("--port", type=int, default=config.PORT, help="port of the web dashboard, on this computer only (default %(default)s); if it is taken, the next free one")
     p.add_argument("--no-web", action="store_true", default=not config.WEB,
                    help="only the live console, without the web dashboard beside it")
     p.add_argument("--no-browser", action="store_true", help="with serve: don't open the page in a browser")

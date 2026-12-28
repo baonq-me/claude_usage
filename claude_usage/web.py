@@ -12,6 +12,7 @@ another website can't send one.
 """
 import contextlib
 import dataclasses
+import errno
 import hmac
 import datetime as dt
 import re
@@ -31,6 +32,7 @@ FOLDER_EVERY_S = 5.0  # how often the data folder is checked
 UPLOAD_MAX = 4 * merge.MAX_BYTES  # one form, all files together
 LOGS_WAIT_S = 60.0
 FILTER_MAX = 300
+NEXT_PORTS = 20  # tried in order when the wanted port is taken; after that the system picks one
 CSV_FILES = ("/weekly.csv", "/daily.csv", "/replies.csv")
 
 
@@ -325,6 +327,17 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address) -> None:
         """A browser that hangs up mid-reply is not worth a traceback."""
+
+
+def open_server(port: int, dashboard: Dashboard) -> Server:
+    """A server on this port, or on the next free one. Raises OSError or OverflowError for an unusable port."""
+    for p in [port, *range(port + 1, min(port + 1 + NEXT_PORTS, 65536))]:
+        try:
+            return Server(p, dashboard)
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE:
+                raise
+    return Server(0, dashboard)
 
 
 @contextlib.contextmanager
