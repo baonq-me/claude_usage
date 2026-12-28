@@ -1,7 +1,8 @@
-"""Local web dashboard: `python -m claude_usage serve`.
+"""Local web dashboard: beside the console, or alone with `python -m claude_usage serve`.
 
-A small standard-library HTTP server on 127.0.0.1. One background thread updates usage,
-reads the local logs and works out the estimates; requests only render the latest result.
+A small standard-library HTTP server on 127.0.0.1. One thread updates usage and works out the
+estimates (beside the console: the console's own loop, so there is one request per update);
+requests only render the latest result.
 
 Other websites can't read the page: the server answers only when the Host header names this
 computer (which stops DNS rebinding), sends no CORS headers and forbids framing. It serves
@@ -9,6 +10,7 @@ pages, CSV files and one form, the import of another machine's export, and never
 name, email or token. The import needs a code from the page and the page's own Origin, so
 another website can't send one.
 """
+import contextlib
 import dataclasses
 import hmac
 import datetime as dt
@@ -37,12 +39,16 @@ class Dashboard:
 
     def __init__(self, interval: float, method: str = "pace", feed: alerts.LogFeed | None = None,
                  poller: console.Poller | None = None, prof: console.ProfilePoller | None = None, clock=time.time,
-                 folder: imports.Folder | None = None):
+                 folder: imports.Folder | None = None, lazy: bool = False):
+        """lazy: read the logs and the data folder only once the page is opened (or the method needs the logs)."""
         self.clock = clock
         self.poller = poller or console.Poller(interval, clock=clock)
         self.prof = prof or console.ProfilePoller(clock=clock)
         self.feed = feed or alerts.LogFeed(days=LOG_DAYS)
+        self.feed.asleep = lazy and not alerts.needs_logs(method)
         self.caster = alerts.Forecaster(method, self.feed)
+        self._sleeping = lazy
+        self._stop = threading.Event()
         self.problem: str | None = None  # a bug in the last tick, shown instead of freezing silently
         self.folder = folder or imports.Folder(config.DATA_DIR, imports.machine_name(config.MACHINE))
         self.token = secrets.token_urlsafe(24)  # proves that an import came from this page
@@ -80,6 +86,18 @@ class Dashboard:
         while not stop.is_set():
             self.tick()
             stop.wait(1.0)
+
+    def wake(self) -> None:
+        """The page was opened: a lazy dashboard starts reading the logs and the data folder."""
+        with self._lock:
+            if not self._sleeping:
+                return
+            self._sleeping = self.feed.asleep = False
+        self.feed.start()
+        threading.Thread(target=self._watch_folder, args=(self._stop,), daemon=True).start()
+
+    def close(self) -> None:
+        self._stop.set()
 
     def _watch_folder(self, stop: threading.Event) -> None:
         """In its own thread: a file in a cloud folder may be downloaded only when it is opened."""
@@ -229,6 +247,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:  # too many fields
             return self._send(400, "Bad request.\n")
         try:
+            if url.path == "/" or url.path in CSV_FILES:
+                board.wake()
             self._answer(board, url.path, wanted)
         except (ConnectionError, TimeoutError):
             raise  # the browser went away
@@ -304,6 +324,19 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address) -> None:
         """A browser that hangs up mid-reply is not worth a traceback."""
+
+
+@contextlib.contextmanager
+def beside_console(server: Server):
+    """Answer requests in the background while the console runs and keeps the dashboard's data current."""
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        server.dashboard.close()
+        server.shutdown()
+        server.server_close()
 
 
 def serve(server: Server) -> None:

@@ -22,6 +22,7 @@ class LogFeed:
     def __init__(self, reader=None, days: float = LOG_DAYS):
         self.reader = reader or history_logs.LogReader()
         self.days = days
+        self.asleep = False  # True: start() reads nothing yet (the dashboard page hasn't been opened)
         self.error: str | None = None
         self.started = self.finished = 0  # number of refreshes
         # Replies and the volumes made from them are swapped together, so they always match.
@@ -51,8 +52,8 @@ class LogFeed:
         return self._thread is not None and self._thread.is_alive()
 
     def start(self) -> None:
-        """Refresh in the background, unless a refresh is still running."""
-        if not self.running():
+        """Refresh in the background, unless a refresh is still running or nobody needs the logs yet."""
+        if not self.asleep and not self.running():
             self.started += 1
             self._thread = threading.Thread(target=self._read, daemon=True)
             self._thread.start()

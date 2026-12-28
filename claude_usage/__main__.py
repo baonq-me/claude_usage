@@ -1,5 +1,5 @@
 """CLI: python -m claude_usage [--once [--raw]] [--interval N] [--layout htop|compact|line] [--no-mouse]
-     [--method pace|routine|odds|all]
+     [--method pace|routine|odds|all] [--no-web] [--port N]
      python -m claude_usage serve [--port N] [--no-browser] [--interval N] [--method ...]
                                     [--data-dir FOLDER] [--machine NAME]
      python -m claude_usage export [--data-dir FOLDER] [--machine NAME] [--weeks N]
@@ -8,6 +8,7 @@ Each run signs in from scratch: tokens are kept in memory only, so they are gone
 when the program exits.
 """
 import argparse
+import errno
 import json
 import sys
 import threading
@@ -66,6 +67,24 @@ def _serve(a) -> int:
     return 0
 
 
+def _console(a) -> int:
+    """The live console, with the web dashboard beside it. A busy port only leaves the dashboard out."""
+    options = dict(layout=a.layout, mouse=not a.no_mouse, show_email=a.show_email, method=a.method)
+    if a.no_web or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        login()
+        return console.run(a.interval, **options)
+    try:
+        server = web.Server(a.port, web.Dashboard(a.interval, a.method, lazy=True,
+                                                  folder=imports.Folder(a.data_dir, a.machine)))
+    except (OSError, OverflowError) as e:
+        why = f"port {a.port} is in use" if getattr(e, "errno", None) == errno.EADDRINUSE else f"can't use port {a.port}"
+        login()
+        return console.run(a.interval, **options, web=f"off · {why}")
+    with web.beside_console(server):
+        login()
+        return console.run(a.interval, **options, board=server.dashboard, web=server.url)
+
+
 def _export(a) -> int:
     """Write this computer's token counts to a file that another machine's dashboard can read."""
     path, count = imports.export(a.data_dir, a.machine, a.weeks)
@@ -78,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="claude_usage",
         description="Sign in, then show Claude subscription usage. Tokens stay in memory only.")
     p.add_argument("command", nargs="?", choices=["serve", "export"],
-                   help="serve: show a web dashboard on this computer only, instead of the live console. "
+                   help="(none): live console, with the web dashboard beside it. serve: only the dashboard, opened in a browser. "
                         "export: write this computer's token counts to a file for another machine's dashboard (no sign-in)")
     p.add_argument("--once", action="store_true", help="print usage once and exit instead of the live console")
     p.add_argument("--raw", action="store_true", help="with --once: print the full JSON response")
@@ -93,12 +112,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--method", choices=shapes.METHOD_CHOICES, default=config.METHOD,
                    help="how early-limit alerts are estimated: pace uses live readings only; routine, odds and "
                         "all (two must agree) also read token counts from Claude Code's local logs (default %(default)s)")
-    p.add_argument("--port", type=int, default=config.PORT, help="with serve: local port (default %(default)s)")
+    p.add_argument("--port", type=int, default=config.PORT, help="port of the web dashboard, on this computer only (default %(default)s)")
+    p.add_argument("--no-web", action="store_true", default=not config.WEB,
+                   help="only the live console, without the web dashboard beside it")
     p.add_argument("--no-browser", action="store_true", help="with serve: don't open the page in a browser")
     p.add_argument("--data-dir", "--out", type=lambda s: Path(s).expanduser(), default=config.DATA_DIR, metavar="FOLDER",
-                   help="with serve and export: folder for the files of all machines (default %(default)s)")
+                   help="with the dashboard and export: folder for the files of all machines (default %(default)s)")
     p.add_argument("--machine", default=config.MACHINE, metavar="NAME",
-                   help="with serve and export: this computer's name in exports (default: machine- and a short code)")
+                   help="with the dashboard and export: this computer's name in exports (default: machine- and a short code)")
     p.add_argument("--weeks", type=int, metavar="N",
                    help="with export: only the last N full weeks and this one (default: everything)")
     a = p.parse_args(argv)
@@ -106,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error(f"{a.command} and --once can't be used together")
     if a.weeks is not None and not 1 <= a.weeks <= 5000:
         p.error("--weeks must be at least 1")
-    if a.command:
+    if a.command or not (a.once or a.no_web):
         try:
             a.machine = imports.machine_name(a.machine)
         except ValueError as e:
@@ -121,9 +142,9 @@ def main(argv: list[str] | None = None) -> int:
             return _serve(a)
         if a.command == "export":
             return _export(a)
-        login()
         if not a.once:
-            return console.run(a.interval, layout=a.layout, mouse=not a.no_mouse, show_email=a.show_email, method=a.method)
+            return _console(a)
+        login()
         raw = usage.fetch_raw()
         if a.raw:
             print(json.dumps(raw, indent=2))

@@ -49,6 +49,7 @@ WHEEL_ROWS = max(1, int(os.environ.get("CLAUDE_USAGE_WHEEL_ROWS", "3")))  # hist
 METHOD = os.environ.get("CLAUDE_USAGE_METHOD", "pace").strip().lower() or "pace"
 # Local web dashboard (`serve`). It always binds to 127.0.0.1; only the port can be changed.
 PORT = int(os.environ.get("CLAUDE_USAGE_PORT", "8765"))
+WEB = os.environ.get("CLAUDE_USAGE_WEB", "1").strip().lower() not in ("0", "false", "no", "off")  # dashboard beside the console
 # Exports of other machines: `serve` reads every *.csv here, `export` and the Import button write here.
 DATA_DIR = Path(os.environ.get("CLAUDE_USAGE_DATA_DIR") or "~/.claude_usage").expanduser()
 MACHINE = os.environ.get("CLAUDE_USAGE_MACHINE", "").strip() or None  # this computer's name in exports
@@ -68,4 +69,5 @@ TOKEN_READ_TIMEOUT_S = float(os.environ.get("CLAUDE_TOKEN_READ_TIMEOUT", "30"))
 # Retry-After seconds, or 5 minutes without it, capped at 1 hour.
 RATE_LIMIT_HOLD_S = 300.0
 RATE_LIMIT_HOLD_MAX_S = 3600.0
+MANUAL_REFRESH_S = 3.0  # F5, r or a click on Update: at most one update in this time
 CONSOLE_RETRY_MIN_S = float(os.environ.get("CLAUDE_CONSOLE_RETRY", "15"))  # after a failed update: 15, 30, 60, ... up to the interval

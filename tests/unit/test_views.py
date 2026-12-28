@@ -396,3 +396,12 @@ def test_long_reason_is_shortened_in_footers():
     st = state(failures=1, error="refresh failed: HTTP 400 " + "x" * 100)
     footer = views.render_compact(st, 80, 24, PLAIN)[-1]
     assert "· refresh failed: HTTP 400 xxxx" in footer and "…" in footer
+
+
+def test_web_address_in_every_place_it_belongs():
+    url = "http://127.0.0.1:8765"
+    assert any(f"Web: {url}" in l for l in htop(width=110, height=20, web=url)[0])
+    assert any("Web: off · port 8765 is in use" in l for l in htop(width=60, height=20, web="off · port 8765 is in use")[0])
+    assert not any("Web:" in l for l in htop(width=110, height=20)[0])
+    assert (views.render_compact(state(web=url), 100, 10, PLAIN))[-1].endswith("r q l · 127.0.0.1:8765")
+    assert (views.render_compact(state(), 100, 10, PLAIN))[-1].endswith("r q l")

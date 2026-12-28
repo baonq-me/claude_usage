@@ -170,6 +170,7 @@ class State:
     fail_count: int = 0
     started_at: float | None = None
     show_email: bool = False
+    web: str | None = None             # the dashboard's address, or "off · why"; None = not started
     # early-limit alerts (alerts.Forecaster)
     alerts: list = field(default_factory=list)    # (window key, expected time), soonest first
     method: str = "pace"
@@ -385,7 +386,7 @@ def text_meters(state: State, st: Style, room: int | None = None) -> list[tuple[
     rows = [("Account", meter_account(state, st)), ("Plan", meter_plan(state, st)),
             ("Alert", st.red(alert) if alert else None),
             ("Extra usage", meter_extra(state, st)), ("Sign-in", meter_signin(state, st)),
-            ("Updates", meter_updates(state, st)), ("Uptime", meter_uptime(state, st))]
+            ("Updates", meter_updates(state, st)), ("Web", state.web), ("Uptime", meter_uptime(state, st))]
     return [(label, value) for label, value in rows if value]
 
 
@@ -493,7 +494,8 @@ def render_compact(state: State, width: int, height: int, st: Style) -> list[str
                      f"{until(w['resets_at'], state.now, key):>6}  {st.dim(when)}"
                      + (f" {st.dim('│')} {st.red('limit ~' + alert_when(key, alerts[key], state.now))}" if key in alerts else ""))
     updated = dt.datetime.fromtimestamp(state.last_ok).strftime("%H:%M") if state.last_ok else "--:--"
-    footer = [updated, schedule_part(state, st, short=True), login_part(state, st, short=True), "r q l"]
+    footer = [updated, schedule_part(state, st, short=True), login_part(state, st, short=True), "r q l",
+              st.dim(state.web.removeprefix("http://")) if state.web else ""]
     lines.append(st.dim(" · ").join(p for p in footer if p))
     return lines[:max(1, height)]
 

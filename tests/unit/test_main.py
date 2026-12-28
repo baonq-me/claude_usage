@@ -164,3 +164,33 @@ def test_once_works_when_profile_fails(monkeypatch, capsys):
     assert cli.main(["--once"]) == 0
     out = capsys.readouterr().out
     assert "five_hour" in out and "plan" not in out
+
+
+@pytest.mark.parametrize("env, on", [("", True), ("0", False), ("off", False), ("1", True), (None, True)])
+def test_web_setting(monkeypatch, env, on):
+    import runpy
+    from claude_usage import config
+    monkeypatch.delenv("CLAUDE_USAGE_WEB", raising=False)
+    if env is not None:
+        monkeypatch.setenv("CLAUDE_USAGE_WEB", env)
+    assert runpy.run_path(config.__file__)["WEB"] is on
+
+
+def test_no_server_without_a_terminal(monkeypatch):
+    monkeypatch.setattr(cli, "login", lambda: None)
+    monkeypatch.setattr(cli.web, "Server", lambda *a: pytest.fail("no dashboard without a terminal"))
+    monkeypatch.setattr(cli.sys, "stdin", mock.Mock(isatty=lambda: False))
+    run = mock.Mock(return_value=0)
+    monkeypatch.setattr(cli.console, "run", run)
+    assert cli.main([]) == 0 and "board" not in run.call_args.kwargs
+
+
+def test_failed_sign_in_frees_the_port(monkeypatch, capsys):
+    def fail():
+        raise oauth.AuthError("nope")
+    servers, real = [], cli.web.Server
+    monkeypatch.setattr(cli.web, "Server", lambda *a: servers.append(real(*a)) or servers[0])
+    monkeypatch.setattr(cli.sys, "stdin", mock.Mock(isatty=lambda: True))
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(cli, "login", fail)
+    assert cli.main(["--port", "0"]) == 1 and servers[0].socket.fileno() == -1
