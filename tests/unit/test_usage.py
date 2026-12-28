@@ -78,9 +78,17 @@ def test_summarize():
 
 def test_summarize_null_windows():
     s = usage.summarize({"five_hour": None, "seven_day": {"utilization": None}})
-    assert s["five_hour"] == {"used": 0.0, "left": 100.0, "resets_at": None, "label": "5-hour"}
-    assert s["seven_day"] == {"used": 0.0, "left": 100.0, "resets_at": None, "label": "7-day"}
-    assert usage.summarize({})["five_hour"]["used"] == 0.0
+    assert s == {"seven_day": {"used": 0.0, "left": 100.0, "resets_at": None, "label": "7-day"}}
+
+
+@pytest.mark.parametrize("window", [None, {}, {"utilization": None, "resets_at": None}])
+def test_summarize_leaves_out_a_missing_five_hour_window(window):
+    assert list(usage.summarize({"five_hour": window, "seven_day": {"utilization": 3}})) == ["seven_day"]
+    assert list(usage.summarize({"seven_day": {"utilization": 3}})) == ["seven_day"]
+
+
+def test_summarize_keeps_a_five_hour_window_that_has_not_started():
+    assert usage.summarize({"five_hour": {"utilization": 0, "resets_at": None}})["five_hour"]["used"] == 0.0
 
 
 def test_summarize_left_never_negative():

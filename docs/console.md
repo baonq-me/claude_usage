@@ -69,6 +69,7 @@ A single status-bar line. `login …` is added only when less than 3 days are le
 | Shown | Meaning |
 |---|---|
 | `idle` | The 5-hour window hasn't started: the server sends no reset time until your next message starts a new window. In `--once` and log lines it reads `resets not started` |
+| no 5-hour row | The server sent no 5-hour window: the plan has no 5-hour limit (e.g. verified Ultra accounts). Checked with made-up replies only |
 | `–` | Another window (7-day, Fable…) without a reset time. In `--once` and log lines it reads `resets unknown` |
 | `?` | The server sent a reset time in a format the tool can't read. `--once --raw` shows the raw value |
 
