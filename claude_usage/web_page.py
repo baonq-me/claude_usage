@@ -134,7 +134,7 @@ svg text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .total,.dl{paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
 .mark:hover{opacity:.8}
 .row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:16px}
-svg.heat{display:block;width:100%;max-width:560px;height:auto}
+svg.heat{display:block;width:100%;max-width:420px;height:auto}
 .h0{fill:var(--h0)}.h1{fill:var(--h1)}.h2{fill:var(--h2)}.h3{fill:var(--h3)}.h4{fill:var(--h4)}.h5{fill:var(--h5)}
 .hm-leg{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--ink-2);margin-top:10px;flex-wrap:wrap}
 .hm-leg svg{width:87px;height:12px}
