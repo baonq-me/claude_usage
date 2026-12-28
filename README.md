@@ -14,11 +14,15 @@ See how much of your Claude subscription limit is left, live in the terminal and
 
 ## Install
 
+Needs Python 3.10 or newer, on macOS or Linux.
+
 ```bash
-git clone https://github.com/baonq-me/claude_usage.git && cd claude_usage
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+python3 -m venv ~/claude_usage && source ~/claude_usage/bin/activate
+pip install https://github.com/baonq-me/claude_usage/releases/download/v1.0.0/claude_usage-1.0.0-py3-none-any.whl
 ```
+
+- **Newer versions:** see the [releases](https://github.com/baonq-me/claude_usage/releases), or run `python -m claude_usage update`. [Automatic updates](docs/updates.md) are off until you turn them on in Setup (`F2`).
+- **From the source:** `git clone https://github.com/baonq-me/claude_usage.git`, then `pip install -r requirements.txt` in a virtual environment. Update with `git pull`.
 
 ## Use
 
@@ -28,6 +32,7 @@ pip install -r requirements.txt
 | `python -m claude_usage --once` | Print usage once and exit |
 | `python -m claude_usage serve` | Only the dashboard, opened in your browser |
 | `python -m claude_usage export` | Save this machine's token counts for another machine's dashboard |
+| `python -m claude_usage update` | Look for a new version and ask before installing it |
 
 Open the link it prints, sign in, and paste the code back. `export` needs no sign-in. Add `--no-web` for the console alone.
 
@@ -50,6 +55,6 @@ Runs beside the console, for this computer only: live limits, weekly tokens by m
 
 ## Docs
 
-- **Use:** [console and options](docs/console.md) · [dashboard](docs/dashboard.md) · [several machines](docs/machines.md) · [configuration](docs/configuration.md)
+- **Use:** [console and options](docs/console.md) · [dashboard](docs/dashboard.md) · [several machines](docs/machines.md) · [configuration](docs/configuration.md) · [updates](docs/updates.md)
 - **Inside:** [sign-in and tokens](docs/oauth.md) · [Anthropic APIs used](docs/anthropic-apis.md) · [tests](tests/README.md) · [changelog](changelog/)
 - **Develop:** `pip install -r requirements-dev.txt && pytest`
