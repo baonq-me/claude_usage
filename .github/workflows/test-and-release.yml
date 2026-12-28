@@ -31,7 +31,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "${{ matrix.python }}" }
       - run: python -m pip install --disable-pip-version-check -r requirements-dev.txt
-      - run: python -m pytest -q
+      - name: Test
+        shell: bash # stops on a failure left of the pipe
+        run: python -m pytest -q -rf 2>&1 | tee result.txt
+      - name: Name the failures in the run's summary
+        if: failure()
+        shell: bash
+        run: grep -E "^(FAILED|ERROR|E  )" result.txt | head -40 | sed "s/^/::error::/"
 
   build:
     needs: test
