@@ -10,6 +10,7 @@
 | `profile.py` | `GET /api/oauth/profile` (same scope, refresh and 429 handling as usage; errors never include the body). `summarize()` returns name, email, plan, tier and org, each a cleaned string or None; `mask_email()` hides the email for display |
 | `console.py` | The update loop: `Poller` (schedule, backoff, rate-limit hold) and a background fetch thread. It drives the full-screen TUI, or prints one line per update without a terminal |
 | `views.py` | Pure layouts (htop, compact, line) as `(state, width, height) → lines`. The htop header has bar meters on the left and text meters (Account, Plan, Extra usage, Sign-in, Updates, Uptime) on the right, stacked below 96 columns. Also the in-memory `History`, the F2 cycle, and mapping keys and mouse to actions |
+| `shapes.py` | Plain data classes shared by the forecast, log reader, console and web page. No I/O |
 | `store.py` | The in-memory secret store. Nothing is written to disk |
 | `tui.py` | Stdlib terminal UI engine after htop, no curses: raw ANSI output, SGR mouse and key `Decoder`, scrolling `Panel`, clickable `FunctionBar`, diff `Screen`, `Terminal` session that always restores the terminal |
 

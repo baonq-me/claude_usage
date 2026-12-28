@@ -10,6 +10,7 @@
   - `usage.py`: fetches and summarizes usage (5-hour, 7-day, and per-model weekly limits such as Fable from `limits[]`)
   - `store.py`: in-memory secret store (never writes to disk)
   - `console.py`: update loop (Poller, background fetch) driving the live view; one line per update without a terminal
+  - `shapes.py`: plain data classes shared by the forecast, log reader, console and web page
   - `views.py`: htop / compact / line layouts (pure), in-memory history, F2 cycle, key and mouse actions
   - `tui.py`: stdlib terminal engine after htop (no curses): key and SGR mouse decoder, scroll panel, function bar, diff screen, terminal restore
   - `__main__.py`: the CLI (sign in, then console or `--once`)
@@ -18,6 +19,8 @@
 - Use Python with the venv in `.venv` (`source .venv/bin/activate`). Add dependencies to `requirements.txt`.
 - Scope is usage-only. Never add the `user:inference` scope, and never call model or inference endpoints.
 - Secrets (tokens, PKCE verifier) live in memory only. Never write them to disk, files, caches or logs. This project is a demonstration of reading usage.
+- Claude Code's local logs (`~/.claude/projects/**/*.jsonl`) may be read, read-only, for the `routine`, `odds` and `all` forecast methods and for the `serve` dashboard. Take only token counts, model, time, session id and the project's folder name. Never read out, keep or show message text. Nothing from the logs is written to disk, except CSVs the user downloads. `pace` and the default console must not read them.
+- The dashboard server binds to 127.0.0.1 only, checks the `Host` header, and never shows an account name or email.
 - Personal data (account name, email, organization) is shown only in the full-screen console, never in `--once` or no-terminal output, and the email is masked unless `--show-email`.
 - After adding or removing tests, run `python -m tests.counts --write` so the count tables in the test READMEs stay current (`tests/unit/test_counts.py` fails otherwise). Give every test file a module docstring: a short first line, then a `Checks:` paragraph.
 - Tests never touch the network. Use mocks, the fake local server, or `tests/support/fault_proxy.py` for bad-network cases.
