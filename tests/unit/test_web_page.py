@@ -410,13 +410,13 @@ def test_machine_filter_only_with_a_choice():
     assert names(machines=MACHINES) == names(machine="gone") == ["model", "project", "machine"]
 
 
-def test_every_link_keeps_the_machine():
+def test_every_link_but_clear_keeps_the_machine():
     machine = "a&b=c d/é#?"
     keep = {"model": ["Opus"], "machine": [machine]}
     p = page(data(report=report(model="Opus", machine=machine)), weeks=12)
     links = [urlsplit(a["href"]) for a in p.all("a")]
     weeks = [parse_qs(u.query) for u in links if u.path == "/"]
-    assert weeks == [{"weeks": [str(n)], **keep} for n in (4, 8, 12)] + [{"weeks": ["12"], "machine": [machine]}]
+    assert weeks == [{"weeks": [str(n)], **keep} for n in (4, 8, 12)] + [{"weeks": ["12"]}]
     csv = [parse_qs(u.query) for u in links if u.path != "/"]
     assert csv == [{"weeks": ["12"], **keep}] * 3
 

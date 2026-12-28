@@ -1,7 +1,8 @@
 """The dashboard page: turns shapes.PageData into one complete HTML document.
 
 Pure: no I/O, no network, nothing external in the page. It works with JavaScript off; the only
-script reloads the page, never while a control is in use or a file is chosen. The server sends a strict Content-Security-Policy, so there are no
+script reloads the page, never while a control is in use or a file is chosen. The server sends a
+strict Content-Security-Policy, so there are no
 style attributes or inline handlers: bars are SVG, colours are classes, and the <style> and
 <script> elements carry NONCE, which the server replaces.
 """
@@ -450,8 +451,7 @@ def _filters(report: shapes.Report | None, weeks: int) -> str:
         for n in WEEK_CHOICES)
     out = f'<div class="seg" role="group" aria-label="Weeks shown">{links}</div>'
     if report:
-        kept = {k: v for k, v in active.items() if k == "machine"}  # Clear resets the other filters
-        clear = f'<a class="btn" href="/?{_query(weeks, kept)}">Clear</a>' if active != kept else ""
+        clear = f'<a class="btn" href="/?{_query(weeks, {})}">Clear</a>' if active else ""
         machines = (_select("machine", "Machine", [m.name for m in report.machines], report.machine)
                     if len(report.machines) > 1 or report.machine else "")
         out += (f'<form method="get" action="/"><input type="hidden" name="weeks" value="{weeks}">'
