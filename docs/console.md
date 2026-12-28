@@ -136,6 +136,8 @@ The code is in `claude_usage/tui.py` (terminal engine) and `claude_usage/views.p
 
 ## Options
 
+- `--once`: print usage once and exit. With `--raw`: print the full JSON response.
+- `--method pace|routine|odds|all`: how [early-limit alerts](#early-limit-alerts) are estimated. The default is `pace`, or `CLAUDE_USAGE_METHOD`.
 - `--interval N`: seconds between updates. The default is 300, or `CLAUDE_USAGE_INTERVAL`.
 - `--layout htop|compact|line`: the starting layout. The default is `htop`, or `CLAUDE_USAGE_LAYOUT`.
 - `--no-mouse`: don't capture the mouse.
