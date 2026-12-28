@@ -7,14 +7,16 @@ Other websites can't read the page: the server answers only when the Host header
 computer (which stops DNS rebinding), sends no CORS headers and forbids framing. It serves
 GET and HEAD only, and never an account name, email or token.
 """
+import dataclasses
 import datetime as dt
+import re
 import secrets
 import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import alerts, console, report, shapes, web_page
+from . import alerts, console, forecast, report, shapes, web_page
 
 HOST = "127.0.0.1"
 WEEKS = (4, 8, 12)
@@ -34,14 +36,19 @@ class Dashboard:
         self.prof = prof or console.ProfilePoller(clock=clock)
         self.feed = feed or alerts.LogFeed(days=LOG_DAYS)
         self.caster = alerts.Forecaster(method, self.feed)
-        self._estimates: dict = {}
-        self._estimated_with: object = None  # the replies list the estimates were made with
+        self.problem: str | None = None  # a bug in the last tick, shown instead of freezing silently
         self._reports: dict = {}
         self._lock = threading.Lock()
 
     def tick(self) -> None:
-        """Update whatever is due. Never raises."""
-        updated = False
+        """Update whatever is due. Never raises: this is the only thread that updates the page."""
+        try:
+            self._tick()
+            self.problem = None
+        except Exception as e:  # noqa: BLE001
+            self.problem = f"internal error ({type(e).__name__})"
+
+    def _tick(self) -> None:
         if self.poller.due():
             try:
                 self.poller.poll()
@@ -50,12 +57,9 @@ class Dashboard:
             if self.poller.error is None:
                 self.caster.update(self.poller.summary, self.clock())
                 self.prof.arm()
-                updated = True
         if self.prof.due():
             self.prof.poll()
-        if updated or self.feed.replies is not self._estimated_with:
-            self._estimated_with = self.feed.replies
-            self._estimates = {m: self.caster.estimates(m, self.poller.summary, self.clock()) for m in shapes.METHODS}
+        self.caster.settle()
 
     def run(self, stop: threading.Event) -> None:
         self.feed.start()  # don't make the report wait for the first usage reply
@@ -80,9 +84,16 @@ class Dashboard:
         now, p = self.clock(), self.poller
         shown = [(k, at) for k, at in self.caster.alerts if at > now and k in (p.summary or {})]
         return shapes.PageData(now=now, summary=p.summary, plan=(self.prof.summary or {}).get("plan"),
-                               last_ok=p.last_ok, next_at=p.next_at, error=p.error, alerts=shown,
-                               method=self.caster.method, estimates=self._estimates,
+                               last_ok=p.last_ok, next_at=p.next_at, error=public_error(p.error) or self.problem, alerts=shown,
+                               method=self.caster.method, estimates=self._estimates(now),
                                report=self.report(weeks, model, project), report_error=self.feed.error)
+
+    def _estimates(self, now: float) -> dict[str, dict[str, shapes.Estimate]]:
+        """The estimates that still hold: after a long outage a window or an expected time may have passed."""
+        running = {w.key for w in forecast.windows(self.poller.summary, now)}
+        old = "waiting for an update"
+        return {m: {k: dataclasses.replace(e, likely=False, at=None, odds=None, reason=old) if e.likely and e.at <= now else e
+                    for k, e in found.items() if k in running} for m, found in list(self.caster.table.items())}
 
     def csv(self, path: str, weeks: int, model: str | None, project: str | None) -> str | None:
         replies = self.feed.replies
@@ -92,6 +103,11 @@ class Dashboard:
             return report.weekly_csv(self.report(weeks, model, project))
         make = report.daily_csv if path == "/daily.csv" else report.replies_csv
         return make(replies, self.clock(), weeks, model, project)
+
+
+def public_error(error: str | None) -> str | None:
+    """An update error without the server's reply text, which could hold personal data."""
+    return re.sub(r"(failed: HTTP \d+)\b.*", r"\1", error, flags=re.DOTALL) if error else None
 
 
 def filters(query: str) -> tuple[int, str | None, str | None]:
@@ -126,7 +142,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _is_local(self) -> bool:
         port = self.server.server_address[1]
-        return self.headers.get_all("Host", []) in ([f"{HOST}:{port}"], [f"localhost:{port}"])
+        names = [HOST, "localhost"] if port == 80 else [f"{HOST}:{port}", f"localhost:{port}"]
+        return self.headers.get_all("Host", []) in [[n] for n in names]
 
     def do_GET(self) -> None:
         if not self._is_local():
@@ -137,15 +154,25 @@ class Handler(BaseHTTPRequestHandler):
             wanted = filters(url.query)
         except ValueError:  # too many fields
             return self._send(400, "Bad request.\n")
-        if url.path == "/":
+        try:
+            self._answer(board, url.path, wanted)
+        except (ConnectionError, TimeoutError):
+            raise  # the browser went away
+        except Exception as e:  # noqa: BLE001 - say so instead of sending nothing
+            self._send(500, f"The page could not be made ({type(e).__name__}).\n")
+
+    def _answer(self, board: Dashboard, path: str, wanted: tuple[int, str | None, str | None]) -> None:
+        if path == "/":
             nonce = secrets.token_urlsafe(16)
-            html = web_page.render(board.page(*wanted), weeks=wanted[0])
+            data = board.page(*wanted)
+            waiting = not data.error and data.summary is None or not data.report_error and data.report is None
+            html = web_page.render(data, weeks=wanted[0], refresh_s=3 if waiting else 60)
             return self._send(200, html.replace("{{NONCE}}", nonce), "text/html", nonce)
-        if url.path in CSV_FILES:
-            text = board.csv(url.path, *wanted)
+        if path in CSV_FILES:
+            text = board.csv(path, *wanted)
             if text is None:
                 return self._send(503, "Still reading the logs, try again in a few seconds.\n", Retry_After="5")
-            return self._send(200, text, "text/csv", Content_Disposition=f'attachment; filename="{url.path[1:]}"')
+            return self._send(200, text, "text/csv", Content_Disposition=f'attachment; filename="{path[1:]}"')
         return self._send(404, "Not found.\n")
 
     do_HEAD = do_GET

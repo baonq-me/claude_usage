@@ -188,6 +188,69 @@ def test_forecaster_with_logs_refreshes_in_the_background():
     assert len(reader.since) == 1 and caster.alerts == []
 
 
+class GrowingLogs(Reader):
+    """Reads what `now` allows, like real logs that grow between refreshes."""
+
+    def __init__(self, replies):
+        super().__init__(replies)
+        self.now = 0.0
+
+    def refresh(self, since):
+        return [r for r in self.replies if r.at <= self.now]
+
+
+@pytest.mark.parametrize("method", ["routine", "odds"])
+@pytest.mark.parametrize("minutes", [5, 15, 30, 60])
+def test_log_methods_compare_use_and_tokens_from_the_same_moment(method, minutes):
+    """The same steady use every day never passes 90%: no false alert, however rare the updates."""
+    start = NOW - 3600
+    replies = [shapes.Reply(start - day * 86400 + m * 60, "claude-opus-5-5", "s", "p", output=100)
+               for day in range(60) for m in range(300)]
+    logs = GrowingLogs(sorted(replies, key=lambda r: r.at))
+    caster = alerts.Forecaster(method, alerts.LogFeed(logs))
+    checked = 0
+    for m in range(minutes, 300, minutes):
+        logs.now = start + m * 60
+        caster.update({"five_hour": window(90 * m / 300, start + 5 * 3600, "5-hour")}, logs.now)
+        caster.finish()
+        assert caster.alerts == [], m
+        checked += caster.reasons == {}
+    assert checked
+
+
+def test_check_waits_for_a_refresh_that_started_after_the_update():
+    feed = alerts.LogFeed(Reader())
+    started = []
+    feed.start = lambda: started.append(1)
+    caster = alerts.Forecaster("odds", feed)
+    feed.started = 1  # a refresh from before is still running
+    caster.update(SUMMARY, NOW)
+    feed.finished = 1
+    caster.settle()
+    assert caster._latest is not None and len(started) == 2  # too old: asks again
+    feed.finished = 2
+    caster.settle()
+    assert caster._latest is None and caster.reasons
+
+
+@pytest.mark.parametrize("after", [
+    {"five_hour": window(100.0, RESET_5H, "5-hour")},                   # limit reached
+    {"five_hour": window(1.0, RESET_5H + 5 * 3600, "5-hour")}, {}])     # new window, no window
+def test_alert_ends_with_its_window(after):
+    caster = alerts.Forecaster("pace")
+    for m in (0, 5, 10, 15, 20, 25):
+        caster.update(*climbing(m))
+    assert caster.alerts
+    assert caster.update(after, climbing(30)[1]) == []
+
+
+def test_hourly_updates_still_give_a_pace():
+    caster = alerts.Forecaster("pace")
+    for m in (0, 60):
+        caster.update({"five_hour": window(20.0 + m / 2, NOW + 3 * 3600, "5-hour")}, NOW - 3600 + m * 60)
+    assert caster.reasons == {}
+
+
 def test_once_covers_weekly_windows_only():
     summary = {"five_hour": SUMMARY["five_hour"], "seven_day": window(74.0, RESET_7D, "7-day")}
     found = alerts.once("pace", summary, NOW)
@@ -206,6 +269,9 @@ def test_plain_line_carries_the_alert(monkeypatch, capsys):
             self.alerts = [("seven_day", time.time() + 3600)]
 
         def update(self, summary, now):
+            pass
+
+        def finish(self):
             pass
 
     def stop(_):

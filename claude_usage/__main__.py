@@ -8,6 +8,7 @@ when the program exits.
 import argparse
 import json
 import sys
+import threading
 import time
 import webbrowser
 
@@ -54,7 +55,8 @@ def _serve(a) -> int:
         login()
         print(f"Dashboard: {server.url} (this computer only). Ctrl-C stops it.", flush=True)
         if not a.no_browser:
-            webbrowser.open(server.url)
+            # in a thread: a text browser runs until it is closed, and needs the server to answer
+            threading.Thread(target=webbrowser.open, args=(server.url,), daemon=True).start()
         web.serve(server)
     finally:
         server.server_close()

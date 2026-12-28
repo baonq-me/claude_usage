@@ -15,7 +15,7 @@
 - **Live limits:** 5-hour, 7-day and Fable, each with its reset time. A limit your plan doesn't have is left out.
 - **Estimates:** what each of the three methods says now. The active one is marked.
 - **Weekly report:** the last 4, 8 or 12 full weeks (Monday to Sunday, local time), with model and project filters. The unfinished week is left out.
-- The page reloads itself every minute and works with JavaScript off.
+- The page reloads itself every minute (every 3 seconds while it waits for the first numbers) and works with JavaScript off.
 
 ## Where the numbers come from
 
@@ -45,5 +45,6 @@ The buttons above the weekly table use the filters in effect.
 - The server listens on `127.0.0.1` only, so other computers can't reach it.
 - It refuses requests whose `Host` isn't `127.0.0.1` or `localhost`, forbids framing and sends no CORS headers, so other websites can't read it.
 - There is no password: other user accounts or programs on the same computer can open the page while it runs.
-- The page never shows your name, email or tokens. Project names are folder names, never full paths.
+- The page never shows your name, email or tokens. Project names are folder names, never full paths, and a home folder is shown as `home`.
+- When an update fails, the page shows only the error and HTTP status, not the server's reply.
 - From the logs it takes token counts, model, time, session id and folder name, never message text. Nothing is written to disk except the CSV files you download.

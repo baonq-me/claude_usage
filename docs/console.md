@@ -65,7 +65,8 @@ The console stays quiet unless a limit is **likely to be reached well before it 
 | compact | `limit ~Wed 10:30` at the end of that window's line | the same on each line |
 | line | `!Wed10:30` after that window | the same after each window |
 
-- **Rules:** 100% must be expected at least 15 minutes before a 5-hour reset, or 3 hours before a weekly reset. Two updates in a row must agree, and two must disagree before an alert goes away.
+- **Rules:** 100% must be expected at least 15 minutes before a 5-hour reset, or 3 hours before a weekly reset. Two updates in a row, at least 2 minutes apart, must agree, and two must disagree before an alert goes away. It ends at once when the limit is reached or a new window starts.
+- **Update interval:** the 5-hour pace needs two readings within 65 minutes, so it stays silent with an `--interval` longer than that.
 - **No estimate, no alert.** `F1` shows the method in use and why a window has no estimate yet.
 - **`--once`** has a single reading, so it covers the weekly limits only.
 

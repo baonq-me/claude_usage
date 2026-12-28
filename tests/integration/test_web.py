@@ -24,6 +24,7 @@ import urllib.parse
 
 import pytest
 
+import claude_usage.__main__ as cli
 from claude_usage import alerts, console, history_logs, web
 from ..support.fake_server import FakeServer
 
@@ -205,7 +206,7 @@ def test_hostile_filter_is_escaped(server):
 
 def test_while_logs_are_being_read(board):
     board.tick()  # usage only; the feed thread may still be running
-    board.feed.replies = None
+    board.feed._data = (None, {})
     assert board.page(8, None, None).report is None and board.csv("/weekly.csv", 8, None, None) is None
 
 
@@ -226,6 +227,45 @@ def test_a_crashing_fetch_does_not_stop_the_dashboard(board):
     assert "RuntimeError" in board.page(8, None, None).error
 
 
+def test_server_reply_text_stays_off_the_page(board):
+    board.poller.fetch = lambda: (None, 'usage request failed: HTTP 403 {"account": "alex@example.com"}')
+    board.tick()
+    assert board.page(8, None, None).error == "usage request failed: HTTP 403"
+
+
+def test_a_bug_is_shown_and_does_not_stop_later_updates(board, monkeypatch):
+    monkeypatch.setattr(board.caster, "update", lambda *a: 1 / 0)
+    board.tick()
+    assert "ZeroDivisionError" in board.page(8, None, None).error
+    monkeypatch.undo()
+    board.poller.next_at = 0
+    board.tick()
+    assert board.page(8, None, None).error is None
+
+
+def test_a_page_that_cannot_be_made_says_so(server, monkeypatch):
+    monkeypatch.setattr(web.web_page, "render", lambda *a, **kw: 1 / 0)
+    r, body = ask(server)
+    assert r.status == 500 and "ZeroDivisionError" in body
+
+
+def test_page_reloads_quickly_only_while_waiting(server, board):
+    assert "},60000);" in ask(server)[1]
+    board.feed._data = (None, {})
+    assert "},3000);" in ask(server)[1]
+
+
+def test_old_estimates_go_away_during_an_outage(board, monkeypatch):
+    board.feed.refresh()
+    board.tick()
+    likely = web.shapes.Estimate("pace", True, time.time() + 600)
+    board.caster.table = {"pace": {"five_hour": likely, "seven_day": likely}}
+    assert board._estimates(time.time())["pace"]["seven_day"].likely
+    later = board._estimates(time.time() + 3600)["pace"]
+    assert not later["seven_day"].likely and later["seven_day"].reason == "waiting for an update"
+    assert "five_hour" not in board._estimates(time.time() + 4 * 3600)["pace"]
+
+
 def test_estimates_appear_once_the_logs_arrive(board):
     board.feed.start = lambda: None
     board.tick()
@@ -236,9 +276,11 @@ def test_estimates_appear_once_the_logs_arrive(board):
 
 
 def test_alert_reaches_the_banner_after_two_updates(board):
+    now = time.time()
+    board.clock = lambda: now
     board.tick()
     assert board.page(8, None, None).alerts == []
-    board.poller.next_at = 0
+    board.poller.next_at, now = 0, now + 300
     board.tick()
     assert [k for k, _ in board.page(8, None, None).alerts] == ["seven_day"]
 
@@ -304,6 +346,23 @@ def test_serve_command_signs_in_serves_and_stops(tmp_path):
     finally:
         p.kill()
         fake.stop()
+
+
+def test_browser_opens_without_holding_up_the_server(monkeypatch):
+    """A text browser returns only when it is closed, and it needs the page to load first."""
+    pages = []
+
+    def text_browser(url):
+        c = http.client.HTTPConnection("127.0.0.1", int(url.rsplit(":", 1)[1]), timeout=5)
+        c.request("GET", "/")
+        pages.append(c.getresponse().status)
+        servers[0].shutdown()
+    servers, real = [], web.Server
+    monkeypatch.setattr(cli.web, "Server", lambda *a: servers.append(real(*a)) or servers[0])
+    monkeypatch.setattr(cli, "login", lambda: None)
+    monkeypatch.setattr(cli.webbrowser, "open", text_browser)
+    monkeypatch.setattr(web.Dashboard, "run", lambda self, stop: None)
+    assert cli.main(["serve", "--port", "0"]) == 0 and pages == [200]
 
 
 def test_busy_port_fails_before_the_sign_in(tmp_path):

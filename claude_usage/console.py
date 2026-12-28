@@ -176,6 +176,7 @@ def _run_plain(interval: int, method: str = "pace") -> None:
         poller.poll()
         if poller.error is None:
             caster.update(poller.summary, time.time())
+            caster.finish()
             prof.arm()
         if prof.due():
             prof.poll()
@@ -271,6 +272,7 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
                     tokens = _login_status()  # a fetch may have refreshed (and replaced) tokens
                     worker = None
                     prof.arm()  # first profile read right after the first usage update
+                caster.settle()
                 if prof_worker is None and prof.due():
                     prof_worker = _Worker(prof.fetch)
                 if prof_worker is not None and prof_worker.done():

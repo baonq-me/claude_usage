@@ -20,12 +20,14 @@ ODDS_MIN = {FIVE_HOURS: 0.7, WEEK: 0.5}
 PACE_SPAN = 30 * MINUTE + 90    # how far back the 5-hour pace looks (30 min plus a late reading)
 PACE_MIN_SPAN = 14 * MINUTE     # shortest stretch of readings that gives a pace
 PACE_MAX_AGE = 15 * MINUTE      # the newest reading may be this old
+PACE_FAR = 65 * MINUTE          # with rare readings, the one before may be this old (hourly updates)
 PACE_MARGIN = 1.5               # 5-hour pace must overshoot what is left by this factor
 WEEK_MIN_ELAPSED = 12 * HOUR
 
 MIN_USED = 3.0                  # % used before tokens can be converted to %
 ROUTINE_WEEKS = 4
 ODDS_WEEKS, ODDS_MIN_WEEKS = 8, 4
+CHECK_GAP = 2 * MINUTE          # checks closer together than this count as one
 ODDS_WINDOWS = 20               # past 5-hour windows compared
 RECENT_WEEKLY, RECENT_5H = 3 * DAY, 30 * MINUTE
 
@@ -148,10 +150,14 @@ class Samples:
         self._samples: dict[str, list[Sample]] = {}
         self._resets: dict[str, float] = {}     # reset time when the window was first seen
 
-    def record(self, summary: dict | None, now: float) -> None:
-        """Add one reading. None (no update yet) changes nothing; idle or absent windows are cleared."""
+    def record(self, summary: dict | None, now: float) -> set[str]:
+        """Add one reading; returns the keys whose window was replaced by a new one.
+
+        None (no update yet) changes nothing; idle or absent windows are cleared.
+        """
+        replaced = set()
         if summary is None or not _finite(now):
-            return
+            return replaced
         running = {w.key: w for w in windows(summary, now)}
         for key in list(self._samples):
             if key not in running:
@@ -160,10 +166,12 @@ class Samples:
             old = self._samples.get(key, [])
             if old and (old[-1].used - w.used > FALL or abs(w.resets_at - self._resets[key]) > RESET_MOVE):
                 old = []
+                replaced.add(key)
             if not old:
                 self._resets[key] = w.resets_at
             # at < now: if the clock went back, readings "from the future" are dropped
             self._samples[key] = [s for s in old if now - SAMPLES_KEEP <= s.at < now] + [Sample(now, w.used)]
+        return replaced
 
     def get(self, key: str) -> list[Sample]:
         """Readings of one window, oldest first."""
@@ -185,8 +193,10 @@ def _pace(window: Window, samples: list[Sample], now: float) -> Estimate:
             return Estimate("pace", reason=NEEDS_12H)
         slope = window.used / elapsed
     else:
-        since = max(now - PACE_SPAN, window.start)
-        recent = [s for s in samples if since <= s.at <= now and _finite(s.used)]
+        usable = [s for s in samples if max(now - PACE_FAR, window.start) <= s.at <= now and _finite(s.used)]
+        recent = [s for s in usable if s.at >= now - PACE_SPAN]
+        if len(recent) == 1:  # updates are rare: use the reading before
+            recent = usable[-2:]
         if (not recent or recent[-1].at - recent[0].at < PACE_MIN_SPAN
                 or now - recent[-1].at > PACE_MAX_AGE):
             return Estimate("pace", reason=NEEDS_READINGS)
@@ -313,24 +323,38 @@ class AlertTracker:
     def __init__(self):
         self._streak: dict[str, int] = {}       # > 0: likely in a row, < 0: not likely in a row
         self._alerts: dict[str, float] = {}     # alerting windows -> last expected time
+        self._counted: dict[str, float] = {}    # when a check last counted
+
+    @property
+    def alerting(self) -> set[str]:
+        return set(self._alerts)
 
     def update(self, estimates: dict[str, Estimate], now: float) -> list[tuple[str, float]]:
         """Take one round of estimates; return (key, expected time) of the alerts, soonest first."""
         for key in (self._streak.keys() | self._alerts.keys()) - estimates.keys():
-            self._forget(key)
+            self.forget(key)
         for key, e in estimates.items():
+            if e.reason == LIMIT_REACHED:
+                self.forget(key)
+                continue
             streak = self._streak.get(key, 0)
+            # A manual update seconds later sees almost the same data, so it is no second opinion.
+            repeat = 0 <= now - self._counted.get(key, -math.inf) < CHECK_GAP
             if e.likely and _finite(e.at) and e.at > now:
-                self._streak[key] = max(streak, 0) + 1
+                if not (repeat and streak > 0):
+                    self._streak[key], self._counted[key] = max(streak, 0) + 1, now
                 if key in self._alerts or self._streak[key] >= self.IN_A_ROW:
                     self._alerts[key] = e.at
                 continue
-            self._streak[key] = min(streak, 0) - 1
+            if not (repeat and streak < 0):
+                self._streak[key], self._counted[key] = min(streak, 0) - 1, now
             # The expected time is always before the reset, so this also covers a window that ended.
             if self._streak[key] <= -self.IN_A_ROW or self._alerts.get(key, math.inf) <= now:
                 self._alerts.pop(key, None)
         return sorted(self._alerts.items(), key=lambda item: (item[1], item[0]))
 
-    def _forget(self, key: str) -> None:
+    def forget(self, key: str) -> None:
+        """Start over for one window: its limit was reached, or a new window began."""
+        self._counted.pop(key, None)
         self._streak.pop(key, None)
         self._alerts.pop(key, None)

@@ -253,7 +253,9 @@ def test_pace_five_hour_lead(left_min, likely):
     (ramp(1, 14), True), (ramp(1, 13), False),
     (ramp(1, 16, age=15 * MIN), True), (ramp(1, 16, age=15 * MIN + 1), False),
     ([Sample(NOW - 31.5 * MIN, 20), Sample(NOW, 50)], True),
-    ([Sample(NOW - 31.5 * MIN - 1, 20), Sample(NOW, 50)], False),
+    ([Sample(NOW - 31.5 * MIN - 1, 20), Sample(NOW, 50)], True),     # rare updates: the reading before
+    ([Sample(NOW - 65 * MIN, 20), Sample(NOW, 50)], True),
+    ([Sample(NOW - 65 * MIN - 1, 20), Sample(NOW, 50)], False),
     ([Sample(NOW - 20 * MIN, 20), Sample(NOW + 1, 50)], False)])     # clock went back
 def test_pace_five_hour_readings_needed(samples, ok):
     e = estimate("pace", five(), samples, None, NOW)
@@ -461,8 +463,9 @@ def test_all_with_one_answer_gives_a_reason():
 YES, NO = Estimate("pace", True, NOW + HOUR), Estimate("pace")
 
 
-def run(tracker, *rounds, key="five_hour"):
-    return [bool(tracker.update({key: e}, NOW)) for e in rounds]
+def run(tracker, *rounds, key="five_hour", start=NOW):
+    """One check every 2 minutes, the closest that count separately."""
+    return [bool(tracker.update({key: e}, start + i * 2 * MIN)) for i, e in enumerate(rounds)]
 
 
 def test_alert_starts_after_two_and_clears_after_two():
@@ -474,8 +477,29 @@ def test_alert_keeps_the_latest_time():
     t = AlertTracker()
     run(t, YES)
     later = Estimate("pace", True, NOW + 2 * HOUR)
-    assert t.update({"five_hour": later}, NOW) == [("five_hour", NOW + 2 * HOUR)]
-    assert t.update({"five_hour": NO}, NOW) == [("five_hour", NOW + 2 * HOUR)]
+    assert t.update({"five_hour": later}, NOW + 5 * MIN) == [("five_hour", NOW + 2 * HOUR)]
+    assert t.update({"five_hour": NO}, NOW + 10 * MIN) == [("five_hour", NOW + 2 * HOUR)]
+
+
+@pytest.mark.parametrize("gap, alert", [(0, False), (2, False), (119, False), (120, True), (-60, True)])
+def test_two_checks_seconds_apart_count_as_one(gap, alert):
+    t = AlertTracker()
+    t.update({"five_hour": YES}, NOW)
+    assert bool(t.update({"five_hour": YES}, NOW + gap)) is alert
+
+
+def test_a_quick_second_check_does_not_clear_an_alert():
+    t = AlertTracker()
+    run(t, YES, YES)
+    later = NOW + 10 * MIN
+    assert t.update({"five_hour": NO}, later) and t.update({"five_hour": NO}, later + 5)
+    assert t.update({"five_hour": NO}, later + 5 * MIN) == []
+
+
+def test_reaching_the_limit_ends_the_alert_at_once():
+    t = AlertTracker()
+    run(t, YES, YES)
+    assert t.update({"five_hour": Estimate("pace", reason="limit reached")}, NOW + 10 * MIN) == []
 
 
 def test_alert_dropped_when_its_time_has_passed():
@@ -487,7 +511,7 @@ def test_alert_dropped_when_its_time_has_passed():
 def test_alerts_sorted_by_time():
     t, both = AlertTracker(), {"seven_day": Estimate("pace", True, NOW + DAY), "five_hour": YES}
     t.update(both, NOW)
-    assert t.update(both, NOW) == [("five_hour", NOW + HOUR), ("seven_day", NOW + DAY)]
+    assert t.update(both, NOW + 5 * MIN) == [("five_hour", NOW + HOUR), ("seven_day", NOW + DAY)]
 
 
 def test_alert_forgets_a_missing_window():
@@ -519,9 +543,9 @@ def test_session_with_a_reset_in_the_middle():
         samples.record(summary, now)
         found = {w.key: estimate("pace", w, samples, None, now) for w in windows(summary, now)}
         alerts[i] = tracker.update(found, now)
-    assert not alerts[14] and alerts[15] and alerts[60]     # first estimate at minute 14, alert one later
-    assert alerts[15][0][1] == pytest.approx(NOW + 80 * MIN)
-    assert not any(alerts[i] for i in range(62, 121))
+    assert not alerts[15] and alerts[16] and alerts[60]     # first estimate at minute 14, confirmed 2 min later
+    assert alerts[16][0][1] == pytest.approx(NOW + 80 * MIN)
+    assert not any(alerts[i] for i in range(63, 121))
     assert len(samples.get("five_hour")) == 60
 
 

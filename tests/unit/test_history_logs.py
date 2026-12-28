@@ -298,3 +298,15 @@ def test_message_text_and_paths_are_never_kept(tmp_path, log):
     assert "demo" in kept
     assert SECRET not in kept
     assert "/made/up" not in kept and "parent" not in kept
+
+
+@pytest.mark.parametrize("cwd, project", [
+    ("/Users/alice.smith", "home"), ("/home/alice", "home"), ("/home/alice/", "home"), ("C:\\Users\\Alice", "home"),
+    ("/Users/alice/code", "code"), ("/home/alice/work/home", "home"), ("/srv/app", "app"), ("/", "unknown"),
+])
+def test_home_folder_is_not_named_after_its_user(cwd, project):
+    assert history_logs._project(cwd) == project
+
+
+def test_absurd_token_counts_are_damaged_lines():
+    assert history_logs._count(10 ** 400) is None and history_logs._count(10 ** 11) == 10 ** 11

@@ -126,3 +126,18 @@ def test_plain_line_prints_not_started_instead_of_none(monkeypatch, capsys):
         console._run_plain(5)
     out = capsys.readouterr().out
     assert "5-hour 0.0% used (resets not started)" in out and "None" not in out
+
+
+@pytest.mark.parametrize("ts", ["0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"])
+def test_impossible_dates_never_break_a_layout(ts):
+    s = views.State(summary=usage.summarize({"five_hour": {"utilization": 1, "resets_at": ts}}), next_at=NOW + 300, now=NOW)
+    for layout in views.LAYOUTS:
+        assert "?" in "\n".join(views.render(layout, s, views.History(), tui.Panel(), 100, 20, PLAIN)).replace("F1Help", "")
+
+
+@pytest.mark.parametrize("used", [float("nan"), float("inf")])
+def test_unusable_percentages_are_a_failed_update(used):
+    with pytest.raises(ValueError, match="utilization"):
+        usage.summarize({"seven_day": {"utilization": used}})
+    row = {"kind": "weekly_scoped", "percent": used, "scope": {"model": {"display_name": "Fable"}}}
+    assert usage.model_limits({"limits": [row]}) == {}
