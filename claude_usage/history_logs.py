@@ -13,7 +13,7 @@ import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .shapes import Reply
+from .shapes import Reply, reply_id
 
 NO_LOGS = "no Claude Code logs found"
 UNKNOWN = "unknown"
@@ -164,7 +164,8 @@ def _parse(line: bytes) -> tuple[Key, Reply] | None:
         return None
     request = data.get("requestId")
     key = ident, request if isinstance(request, str) else ""
-    return key, Reply(at, _text(model), _text(data.get("sessionId")), _project(data.get("cwd")), *counts)
+    return key, Reply(at, _text(model), _text(data.get("sessionId")), _project(data.get("cwd")), *counts,
+                      id=reply_id(*key))
 
 
 def _count(value) -> int | None:

@@ -38,7 +38,7 @@ The buttons above the weekly table use the filters in effect.
 |---|---|
 | `weekly.csv` | week |
 | `daily.csv` | day |
-| `replies.csv` | reply: time, model, project folder, session id, tokens |
+| `replies.csv` | reply: time, model, project folder, session id, tokens, reply id, machine |
 
 ## Privacy and security
 

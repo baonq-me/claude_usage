@@ -179,9 +179,9 @@ def test_replies_csv_is_sorted_and_filtered(mixed):
     now, replies = mixed
     text = report.replies_csv(replies[::-1], now, 1, project="big")
     assert text == (
-        "time,model,project,session,input_tokens,output_tokens,cache_write_tokens,cache_read_tokens\r\n"
-        "2026-12-21T08:00:01+00:00,claude-fable-5,big,s1,0,100,0,0\r\n"
-        "2026-12-21T08:00:02+00:00,claude-opus-5-5,big,s2,0,30,0,0\r\n")
+        "time,model,project,session,input_tokens,output_tokens,cache_write_tokens,cache_read_tokens,reply_id,machine\r\n"
+        "2026-12-21T08:00:01+00:00,claude-fable-5,big,s1,0,100,0,0,,this computer\r\n"
+        "2026-12-21T08:00:02+00:00,claude-opus-5-5,big,s2,0,30,0,0,,this computer\r\n")
 
 
 @pytest.mark.parametrize("start", ["=", "+", "-", "@", "\t", "\r"])
@@ -190,3 +190,24 @@ def test_csv_formulas_are_disarmed(utc, start):
     [row] = rows(report.replies_csv([reply(at(utc, 2026, 12, 21), bad, bad, bad)], now, 1))
     assert row["model"] == row["project"] == row["session"] == "'" + bad
     assert row["output_tokens"] == "10"
+
+
+def test_machines_keep_their_place_whatever_the_machine_filter(utc):
+    now, week = at(utc, 2026, 12, 30), at(utc, 2026, 12, 22)
+    replies = [reply(week, output=5), reply(week, output=30, machine="laptop"), reply(week, output=20, machine="server", project="x"),
+               reply(at(utc, 2026, 12, 29), output=99, machine="laptop"), reply(at(utc, 2026, 1, 5), machine="old")]
+    r = report.build(replies, now, 1)
+    assert [(m.name, m.output, m.live) for m in r.machines] == [
+        ("this computer", 5, True), ("laptop", 30, False), ("server", 20, False), ("old", 0, False)]
+    assert r.machines[1].last == at(utc, 2026, 12, 29)     # newer than the range
+    only = report.build(replies, now, 1, machine="laptop")
+    assert only.machines == r.machines and only.machine == "laptop"
+    assert (only.weeks[0].output, only.projects, only.all_projects) == (30, [("demo", 30)], ["demo", "x"])
+    assert [m.output for m in report.build(replies, now, 1, project="x").machines] == [0, 20, 0, 0]
+
+
+def test_csv_files_follow_the_machine_filter_and_name_this_computer(utc):
+    now, week = at(utc, 2026, 12, 30), at(utc, 2026, 12, 22)
+    replies = [reply(week, output=5), reply(week, output=30, machine="laptop")]
+    assert sum(int(d["output_tokens"]) for d in rows(report.daily_csv(replies, now, 1, machine="laptop"))) == 30
+    assert [r["machine"] for r in rows(report.replies_csv(replies, now, 1, own_name="mac"))] == ["mac", "laptop"]
