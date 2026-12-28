@@ -18,9 +18,10 @@ from pathlib import Path
 
 import requests
 
-from . import alerts, config, console, imports, oauth, profile, settings, shapes, usage, views, web
+from . import __version__, alerts, config, console, imports, oauth, profile, settings, shapes, updates, usage, views, web
 
 MAX_CODE_ATTEMPTS = 3
+NOTES_SHOWN = 30  # lines of release notes in the terminal
 
 
 def login(read=input, out=print) -> dict:
@@ -71,7 +72,7 @@ def _serve(a) -> int:
 
 def _console(a) -> int:
     """The live console, with the web dashboard beside it. A busy port moves it to the next free one."""
-    options = dict(mouse=a.mouse, show_email=a.show_email, method=a.method)
+    options = dict(mouse=a.mouse, show_email=a.show_email, method=a.method, set_by=a.set_by, saved=_in_use(a))
     if not a.web or not (sys.stdin.isatty() and sys.stdout.isatty()):
         login()
         return console.run(a.interval, **options)
@@ -84,6 +85,50 @@ def _console(a) -> int:
     with web.beside_console(server):
         login()
         return console.run(a.interval, **options, board=server.dashboard, web=server.url)
+
+
+def _in_use(a) -> dict[str, object]:
+    """The settings of this run in the form the Setup screen edits. A value it couldn't save becomes the default."""
+    home, folder = str(Path.home()), str(a.data_dir)
+    if folder == home or folder.startswith(home + os.sep):
+        folder = "~" + folder[len(home):]
+    found = {"interval": a.interval, "mouse": a.mouse, "show_email": a.show_email, "method": a.method, "web": a.web,
+             "port": a.port, "data_dir": folder, "machine": a.machine or "",
+             "update_check": config.UPDATE_CHECK or config.UPDATE_AUTO, "update_auto": config.UPDATE_AUTO}
+    for name, value in found.items():
+        try:
+            found[name] = settings.clean(name, value)
+        except ValueError:
+            found[name] = settings.FIELDS[name].default
+    return found
+
+
+def _update(a) -> int:
+    """Install the newest release, after asking."""
+    info = updates.check(time.time())
+    if info.error:
+        print(f"error: can't look for a new version: {info.error}", file=sys.stderr)
+        return 1
+    if not info.newer:
+        print(f"{info.current} is the newest version.")
+        return 0
+    print(f"{info.latest} is available, this is {info.current}." + (" What's new:" if info.notes else ""))
+    for line in info.notes[:NOTES_SHOWN]:
+        print(f"  {line}")
+    if len(info.notes) > NOTES_SHOWN:
+        print(f"  … {len(info.notes) - NOTES_SHOWN} more lines")
+    if info.kind != "package":
+        print("This is a git clone: update it with `git pull`." if info.kind == "git" else
+              "This kind of install can't update itself. See the README for how to install the new version.")
+        return 0
+    if not a.yes:
+        if not sys.stdin.isatty():
+            print("Run it again with --yes to install.")
+            return 0
+        if input("Install it? [y/N] ").strip().lower() not in ("y", "yes"):
+            return 0
+    updates.install(info, time.time())
+    return 0
 
 
 def _export(a) -> int:
@@ -113,9 +158,12 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="claude_usage",
         description="Sign in, then show Claude subscription usage. Tokens stay in memory only.")
-    p.add_argument("command", nargs="?", choices=["serve", "export"],
+    p.add_argument("command", nargs="?", choices=["serve", "export", "update"],
                    help="(none): live console, with the web dashboard beside it. serve: only the dashboard, opened in a browser. "
-                        "export: write this computer's token counts to a file for another machine's dashboard (no sign-in)")
+                        "export: write this computer's token counts to a file for another machine's dashboard (no sign-in). "
+                        "update: install the newest release of this tool")
+    p.add_argument("--yes", action="store_true", help="with update: don't ask before installing")
+    p.add_argument("--version", action="version", version=__version__, help="print the version and exit")
     p.add_argument("--once", action="store_true", help="print usage once and exit instead of the live console")
     p.add_argument("--raw", action="store_true", help="with --once: print the full JSON response")
     p.add_argument("--interval", type=int,
@@ -132,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--web", action=argparse.BooleanOptionalAction, default=None,
                    help="with --no-web: only the live console, without the web dashboard beside it")
     p.add_argument("--no-browser", action="store_true", help="with serve: don't open the page in a browser")
-    p.add_argument("--data-dir", "--out", type=lambda s: Path(s).expanduser(), metavar="FOLDER",
+    p.add_argument("--data-dir", "--out", type=settings.folder, metavar="FOLDER",
                    help="with the dashboard and export: folder for the files of all machines (default ~/.claude_usage)")
     p.add_argument("--machine", metavar="NAME",
                    help="with the dashboard and export: this computer's name in exports (default: machine- and a short code)")
@@ -147,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error(f"{a.command} and --once can't be used together")
     if a.weeks is not None and not 1 <= a.weeks <= 5000:
         p.error("--weeks must be at least 1")
-    if a.command:
+    if a.command in ("serve", "export"):
         try:
             a.machine = imports.machine_name(a.machine)
         except ValueError as e:
@@ -155,7 +203,15 @@ def main(argv: list[str] | None = None) -> int:
     if a.method not in shapes.METHOD_CHOICES:  # likewise a bad CLAUDE_USAGE_METHOD
         p.error(f"invalid method {a.method!r} (choose from {', '.join(shapes.METHOD_CHOICES)})")
 
+    if config.SETTINGS_PROBLEM:
+        print(config.SETTINGS_PROBLEM, file=sys.stderr)
     try:
+        if a.command == "update":
+            return _update(a)
+        in_terminal = sys.stdin.isatty() and sys.stdout.isatty()
+        if updates.restarted() is None and config.UPDATE_AUTO and in_terminal and not a.once and a.command != "export":
+            if updates.at_start(time.time(), True):  # before the sign-in, which the new version then asks for
+                updates.restart(sys.argv[1:] if argv is None else argv)
         if a.command == "serve":
             return _serve(a)
         if a.command == "export":
@@ -176,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
             plan = _plan()
             if plan:  # the plan only: --once output may be logged, so no name or email
                 print(f"{'plan':10} {plan}")
-    except (oauth.AuthError, requests.RequestException, ValueError, OSError) as e:
+    except (oauth.AuthError, requests.RequestException, ValueError, OSError, updates.UpdateError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except EOFError:

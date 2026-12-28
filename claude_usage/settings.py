@@ -65,11 +65,23 @@ def clean(name: str, value: object) -> object:
             return value
         raise ValueError(f"must be one of {', '.join(f.choices)}")
     text = value.strip() if isinstance(value, str) else None
+    if text and name == "machine":
+        text = " ".join(text.split())
     if text is None or not text.isprintable() or len(text) > f.limit or name == "machine" and text == LOCAL:
         raise ValueError(f"must be up to {f.limit} ordinary characters")
     if not text and f.default:
         raise ValueError("can't be empty")
+    if name == "data_dir":
+        folder(text)
     return text
+
+
+def folder(text: str) -> Path:
+    """A folder as typed, with "~" filled in. Raises ValueError when that names an unknown user."""
+    try:
+        return Path(text).expanduser()
+    except RuntimeError:
+        raise ValueError("starts with ~ and an unknown user") from None
 
 
 def _read(file: Path) -> dict:
@@ -107,7 +119,7 @@ def save(changes: dict[str, object], file: Path | None = None) -> None:
 
     A damaged file is replaced. Raises ValueError for a bad value and OSError when it can't be written.
     """
-    file = file or path()
+    file = Path(os.path.realpath(file or path()))   # a link to a file kept elsewhere stays a link
     changes = {name: clean(name, value) for name, value in changes.items()}
     try:
         found = _read(file)

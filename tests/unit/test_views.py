@@ -8,6 +8,7 @@ import re
 import pytest
 
 from claude_usage import tui, views
+from claude_usage.shapes import UpdateInfo
 
 NOW = 1_800_000_000.0  # fixed clock so countdowns are exact
 H = 3600
@@ -77,7 +78,7 @@ def test_htop_meters_status_panel_and_bar():
     assert "Sign-in: 28d23h left" in line_with(lines, "Sign-in:")
     assert "next 4m56s" in line_with(lines, "Updates:")
     assert "5-HOUR" not in lines[top(lines)]  # no columns until history has data
-    assert lines[-1].startswith("F1Help  F5UpdateF9Clear F10Quit")
+    assert lines[-1].startswith("F1Help  F2Setup F5UpdateF9Clear F10Quit")
 
 
 @pytest.mark.parametrize("used, filled", [(0, 0), (10, 5), (50, 25), (100, 50), (150, 50)])
@@ -233,7 +234,7 @@ K, M = tui.Key, tui.Mouse
 
 
 @pytest.mark.parametrize("name, action", [("q", "quit"), ("f10", "quit"), ("r", "update"), ("f5", "update"),
-                                          ("l", None), ("f2", None), ("f1", "help"), ("?", "help"),
+                                          ("l", None), ("f2", "setup"), ("s", "setup"), ("f1", "help"), ("?", "help"),
                                           ("f9", "clear"), ("up", "scroll_up"), ("down", "scroll_down"),
                                           ("pgup", "page_up"), ("pgdn", "page_down"), ("home", "home"),
                                           ("end", "end"), ("esc", "close"), ("x", None)])
@@ -241,9 +242,10 @@ def test_keys(name, action):
     assert views.action_for(K(name), 24) == action
 
 
-# Bar: "F1Help  " 0-7, "F5Update" 8-15, "F9Clear " 16-23, "F10Quit  " 24-32.
-@pytest.mark.parametrize("x, action", [(0, "help"), (7, "help"), (8, "update"), (15, "update"), (16, "clear"),
-                                       (23, "clear"), (24, "quit"), (32, "quit"), (33, None), (59, None)])
+# Bar: "F1Help  " 0-7, "F2Setup " 8-15, "F5Update" 16-23, "F9Clear " 24-31, "F10Quit  " 32-40.
+@pytest.mark.parametrize("x, action", [(0, "help"), (7, "help"), (8, "setup"), (15, "setup"), (16, "update"),
+                                       (23, "update"), (24, "clear"), (31, "clear"), (32, "quit"), (40, "quit"),
+                                       (41, None), (59, None)])
 def test_click_on_function_bar(x, action):
     assert views.action_for(M("click", x, 23), 24) == action
 
@@ -293,3 +295,12 @@ def test_web_address_in_every_place_it_belongs():
     assert any(f"Web: {url}" in l for l in htop(width=110, height=20, web=url)[0])
     assert any("Web: off · can't use port 80" in l for l in htop(width=60, height=20, web="off · can't use port 80")[0])
     assert not any("Web:" in l for l in htop(width=110, height=20)[0])
+
+
+@pytest.mark.parametrize("kind, auto, text", [("package", False, "1.1.0 · see F2"), ("package", True, "1.1.0 · installs at next start"),
+                                              ("git", True, "1.1.0 · git pull"), ("other", True, "1.1.0 · see F2")])
+def test_new_version_row_only_when_there_is_news(kind, auto, text):
+    news = UpdateInfo("1.0.0", kind, "1.1.0", newer=True)
+    assert f"New version: {text}" in line_with(htop(width=110, height=20, version=news, update_auto=auto)[0], "New version:")
+    for quiet in (None, UpdateInfo("1.0.0"), UpdateInfo("1.0.0", kind, "1.0.0")):
+        assert not any("New version" in l for l in htop(width=110, height=20, version=quiet)[0])

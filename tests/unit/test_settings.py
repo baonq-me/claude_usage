@@ -118,3 +118,36 @@ def test_update_info_and_version():
     from claude_usage.shapes import UpdateInfo
     assert UpdateInfo(claude_usage.__version__).newer is False
     assert claude_usage.__version__.count(".") == 2
+
+
+def test_version_option_prints_only_the_version(capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--version"])
+    assert e.value.code == 0 and capsys.readouterr().out == claude_usage.__version__ + "\n"
+
+
+def test_folder_of_an_unknown_user_never_stops_the_start(file, monkeypatch, capsys):
+    with pytest.raises(ValueError, match="unknown user"):
+        settings.save({"data_dir": "~no-such-user-here/usage"})
+    file.parent.mkdir()
+    file.write_text('{"data_dir": "~no-such-user-here/usage"}')
+    assert config()["DATA_DIR"].name == ".claude_usage" and "data_dir" in config()["SETTINGS_PROBLEM"]
+    monkeypatch.setenv("CLAUDE_USAGE_DATA_DIR", "~no-such-user-here/usage")
+    assert config()["DATA_DIR"].name == ".claude_usage" and "CLAUDE_USAGE_DATA_DIR" in config()["SETTINGS_PROBLEM"]
+    with pytest.raises(SystemExit):
+        cli.main(["export", "--data-dir", "~no-such-user-here/x"])
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_machine_name_is_tidied_like_in_exports():
+    assert settings.clean("machine", "my   laptop") == "my laptop"
+    with pytest.raises(ValueError):
+        settings.clean("machine", "this  computer")
+
+
+def test_linked_settings_file_stays_a_link(file, tmp_path):
+    (tmp_path / "dotfiles").mkdir()
+    file.parent.mkdir()
+    file.symlink_to(tmp_path / "dotfiles" / "usage.json")
+    settings.save({"web": False})
+    assert file.is_symlink() and settings.load() == ({"web": False}, None)

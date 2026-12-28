@@ -31,7 +31,7 @@ The header is organized like htop's. Bar meters (usage windows) are in the left 
  22:06:39      -      -      -  refused · retry 15s
  22:01:39   66.0   73.0   21.0  ok
  21:56:39   64.0   73.0   21.0  ok
-F1Help  F5UpdateF9Clear F10Quit
+F1Help  F2Setup F5UpdateF9Clear F10Quit
 ```
 
 | Part | Meaning |
@@ -44,9 +44,19 @@ F1Help  F5UpdateF9Clear F10Quit
 | `Sign-in:` | Time left until you must sign in again (red under 3 days) · when the access token is next refreshed |
 | `Updates:` | Successful and failed updates so far · `next …`, or `updating…`, `retry …: reason`, `rate limited, next …` |
 | `Web:` | The dashboard's address, or `off` and why. Left out with `--no-web` |
+| `New version:` | Only when there is one, see [updates.md](updates.md) |
 | `Uptime:` | How long this session has run, like htop's Uptime |
 | History panel | One row per update or event, newest first: errors, retries, rate limits. It uses the rows left over below the meters. **The mouse wheel scrolls it** (3 rows per notch), and so do ↑ ↓, PgUp PgDn and Home End. It keeps the last 288 rows (24 h at 5 min) in memory only, never on disk |
-| Function bar | `F1` help, `F5` update, `F9` clear history, `F10` quit. Each label can be clicked |
+| Function bar | `F1` help, `F2` setup, `F5` update, `F9` clear history, `F10` quit. Each label can be clicked |
+
+## Setup
+
+`F2` or `s` opens Setup, like in htop: categories on the left, options on the right.
+
+- **Display:** update interval, mouse, full email. **Alerts:** the method. **Dashboard:** on or off, port, data folder, machine name. **Updates:** see [updates.md](updates.md).
+- `↑` `↓` move, `←` `→` change sides, `Space` changes an option, `Enter` edits text, `F10` saves, `Esc` cancels. The mouse works too.
+- Interval, mouse, email and the update options apply at once. The others apply at the next start, and the screen says so.
+- Saved options are described in [configuration.md](configuration.md#saved-settings).
 
 ## Early-limit alerts
 
@@ -100,6 +110,7 @@ Choose the method with `--method` or `CLAUDE_USAGE_METHOD`:
 
 | Key | Mouse | Action |
 |---|---|---|
+| `F2` `s` | click `F2Setup` | Setup |
 | `F5` `r` | click `F5Update` | Update now, at most once every 3 seconds (not during a rate-limit hold) |
 | `F1` `?` | click `F1Help` | Help. Any key closes it |
 | `F9` | click `F9Clear` | Clear the history |
@@ -108,7 +119,7 @@ Choose the method with `--method` or `CLAUDE_USAGE_METHOD`:
 | PgUp PgDn, Home End | | Scroll a page; newest or oldest |
 
 - **Mouse capture:** the mouse is captured with xterm's SGR mouse mode, so a plain drag doesn't select text. Shift-drag still does in most terminals. Use `--no-mouse` or `CLAUDE_USAGE_MOUSE=0` to never capture it.
-- **macOS notes:** if the wheel does nothing in Terminal.app, turn on View → Allow Mouse Reporting. On a laptop keyboard the F-keys usually need `Fn`; the letter keys `l`, `r`, `?` and `q` do the same jobs. `F9` (clear) has no letter key.
+- **macOS notes:** if the wheel does nothing in Terminal.app, turn on View → Allow Mouse Reporting. On a laptop keyboard the F-keys usually need `Fn`; the letter keys `s`, `r`, `?` and `q` do the same jobs. `F9` (clear) has no letter key.
 - **Error messages** are cleaned into one short line (no line breaks or escape codes), so a server's HTML error page can't break the screen.
 - **Full screen:** the console uses the terminal's alternate screen. When it exits by `q`, Ctrl-C, SIGTERM or an error, the terminal is put back as it was: mouse off, cursor shown, the previous screen back.
 
@@ -135,7 +146,8 @@ The code is in `claude_usage/tui.py` (terminal engine) and `claude_usage/views.p
 - `--no-web`: don't run the web dashboard beside the console (or `CLAUDE_USAGE_WEB=0`).
 - `--port N`: the dashboard's port. The default is 8765, or `CLAUDE_USAGE_PORT`.
 - `--data-dir FOLDER`, `--machine NAME`: for the dashboard, see [machines.md](machines.md).
-- `--no-mouse`: don't capture the mouse.
+- `--no-mouse`: don't capture the mouse (`--mouse` if it is saved as off). `--web` and `--no-show-email` work the same way.
+- `--version`: print the version.
 - `--show-email`: show the full email in the header instead of `a•••@example.com`.
 - `NO_COLOR=1`: turn colours off.
 

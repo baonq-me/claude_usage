@@ -7,7 +7,8 @@ closes, `--no-mouse`, and the terminal is restored after `q` and SIGTERM. The ac
 (masked email) sits beside the bars at 110 columns and moves below them after a resize to
 60. With the web dashboard beside it: same numbers with one request per update, `r` at most
 once in 3 seconds, logs read only once the page is opened, the next port when one is taken, `--no-web`, and the
-port is free after `q` and SIGTERM.
+port is free after `q` and SIGTERM. Setup: live changes, saving, cancel, a file that can't be
+written, and new versions looked for only when wanted.
 
 The child process runs console.run() with a fake fetch (no network, no sign-in) and a history
 pre-filled with 40 rows, so there is something to scroll. Input is written to the pty master
@@ -15,6 +16,7 @@ as the exact bytes a terminal sends (SGR mouse reports, F-key escapes).
 """
 import fcntl
 import http.client
+import json
 import os
 import pty
 import re
@@ -67,8 +69,15 @@ console._fetch = fetch
 real = history_logs.LogReader.refresh
 history_logs.LogReader.refresh = lambda self, since: log_reads.append(1) or real(self, since)
 cli.login = lambda: None
+from claude_usage import shapes, updates
+checks = []
+def check(now):
+    checks.append(1)
+    return shapes.UpdateInfo("1.0.0", "package", "1.1.0", ("Setup screen",), now, None, True)
+updates.check = check
+updates.kind = lambda: "package"
 code = cli.main({argv!r})
-print("requests", len(requests), "log reads", min(1, len(log_reads)))
+print("requests", len(requests), "log reads", min(1, len(log_reads)), "update checks", len(checks))
 sys.exit(code)
 """
 
@@ -193,7 +202,7 @@ def test_keyboard_scrolls_like_the_wheel(app_factory):
 def test_click_on_f10_quit_exits_and_restores(app_factory):
     app = app_factory(cols=60, rows=20)
     app.wait_for(b"F10Quit")
-    x = len("F1Help  F5UpdateF9Clear ") + 2  # inside "F10Quit", 1-based
+    x = len("F1Help  F2Setup F5UpdateF9Clear ") + 2  # inside "F10Quit", 1-based
     app.send(sgr(0, x, 20) + sgr(0, x, 20, release=True))
     assert app.finish() == 0
     tail = app.raw[app.raw.rfind(b"\x1b[?1049h"):]
@@ -356,3 +365,87 @@ def test_sigterm_also_stops_the_dashboard(app_factory):
     assert b"Traceback" not in app.raw
     with pytest.raises(OSError):
         page(port)
+
+
+# --- Setup, saved settings and new versions --------------------------------------------------------
+
+def saved(tmp_path) -> dict:
+    file = tmp_path / "settings" / "settings.json"
+    return json.loads(file.read_text()) if file.exists() else {}
+
+
+@pytest.fixture
+def own_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_USAGE_SETTINGS", str(tmp_path / "settings" / "settings.json"))
+
+
+def test_setup_changes_apply_at_once_and_are_saved(app_factory, tmp_path, own_settings):
+    app = app_factory(cols=110, rows=24, argv=["--no-web"])
+    app.wait_for(b"example.com")
+    assert b"alex@example.com" not in app.raw
+    app.send(b"\x1bOQ")                          # F2
+    app.wait_for(b"Show full email")
+    app.send(b"\x1b[B\x1b[B ")                    # down to the email box, change it
+    app.pump(0.4)
+    app.send(b"\x1b[21~")                        # F10 saves and goes back
+    app.wait_for(b"alex@example.com")
+    assert saved(tmp_path) == {"show_email": True}
+    app.send(b"q")
+    assert app.finish() == 0 and b"update checks 0" in app.raw
+    again = app_factory(cols=110, rows=24, argv=["--no-web"])
+    again.wait_for(b"alex@example.com")           # remembered
+
+
+def test_setup_cancel_undoes_and_saves_nothing(app_factory, tmp_path, own_settings):
+    app = app_factory(cols=110, rows=24, argv=["--no-web"])
+    app.wait_for(b"example.com")
+    app.send(b"s")
+    app.wait_for(b"Mouse")
+    app.send(b"\x1b[B ")                          # the mouse goes off at once
+    app.wait_for(b"\x1b[?1000l")
+    app.send(b"\x1b")                            # Esc: and on again
+    app.wait_for(b"\x1b[?1000h")
+    app.pump(0.4)
+    assert b"F1Help" in ANSI.sub(b"", app.raw[app.raw.rfind(b"\x1b[?1000l"):])
+    assert saved(tmp_path) == {}
+
+
+def test_new_versions_are_looked_for_only_when_wanted(app_factory, tmp_path, own_settings):
+    app = app_factory(cols=110, rows=24, argv=["--no-web"])
+    app.wait_for(b"21.0%")
+    app.pump(0.5)
+    assert b"New version" not in app.raw
+    app.send(b"s")
+    app.wait_for(b"Show full email")
+    app.send(b"\x1b[D\x1b[B\x1b[B\x1b[B\x1b[C")    # to the categories, Updates, back to the options
+    app.wait_for(b"Tell me about new versions")
+    app.send(b"\x1b[B ")                          # install automatically
+    app.wait_for(b"1.1.0 available")
+    app.send(b"\x1b[21~")
+    app.wait_for("New version: 1.1.0 · installs at next start".encode())
+    assert saved(tmp_path) == {"update_auto": True, "update_check": True}
+    app.send(b"q")
+    assert app.finish() == 0 and b"update checks 1" in app.raw
+
+
+def test_settings_that_cannot_be_saved_keep_setup_open(app_factory, tmp_path, monkeypatch):
+    (tmp_path / "file").write_text("")
+    monkeypatch.setenv("CLAUDE_USAGE_SETTINGS", str(tmp_path / "file" / "settings.json"))
+    app = app_factory(cols=110, rows=24, argv=["--no-web"])
+    app.wait_for(b"example.com")
+    app.send(b"s")
+    app.wait_for(b"Show full email")
+    app.send(b"\x1b[B\x1b[B \x1b[21~")
+    app.wait_for(b"can't save the settings")
+
+
+def test_setup_leaves_an_interval_it_cannot_save_alone(app_factory, tmp_path, own_settings):
+    app = app_factory(cols=110, rows=24, argv=["--no-web", "--interval", "10"])
+    app.wait_for(b"example.com")
+    app.send(b"s")
+    app.wait_for(b"Show full email")
+    app.send(b"\x1b[B\x1b[B \x1b[21~")            # only the email changes
+    app.wait_for(b"alex@example.com")
+    app.pump(0.5)
+    waits = re.findall(rb"next (?:(\d+)m)?(\d+)s", ANSI.sub(b"", app.raw))
+    assert waits and all(m == b"" and int(s) <= 10 for m, s in waits) and saved(tmp_path) == {"show_email": True}

@@ -16,6 +16,9 @@
 | `report.py` | Weekly totals, filters and CSV text from those replies. Pure |
 | `imports.py` | The data folder (`~/.claude_usage`): `export` writes this computer's replies, `Folder` reads other machines' files and keeps uploaded ones |
 | `merge.py` | Reads an exported CSV back and combines machines, each reply once. Pure |
+| `settings.py` | Saved settings: the fields, checking, reading and writing `settings.json` |
+| `setup_screen.py` | The Setup screen (F2) as pure logic: keys and mouse in, lines and changed values out |
+| `updates.py` | New versions: the daily check, the checked install with a way back, starting again |
 | `shapes.py` | Plain data classes shared by the forecast, log reader, console and web page. No I/O |
 | `web.py` | The dashboard: a standard-library server on 127.0.0.1. With `serve`, `Dashboard` updates itself in one background thread. Beside the console (`beside_console`), the console's loop updates it, and the logs and data folder are read once the page is opened. Requests render the page or a CSV. Checks the `Host` header; the import form also needs the page's token and `Origin` |
 | `web_page.py` | The dashboard page as one HTML string: charts are SVG drawn here, every value is escaped, nothing external. Pure |

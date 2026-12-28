@@ -1,14 +1,15 @@
 """Interactive console: shows usage and updates it every POLL_INTERVAL_S.
 
 With a terminal it is a full-screen, htop-style TUI (see views.py for the screen and
-tui.py for the terminal engine): F5/r updates, F10/q quits, the mouse wheel scrolls the
-history, the function bar can be clicked.
+tui.py for the terminal engine): F2/s opens Setup, F5/r updates, F10/q quits, the
+mouse wheel scrolls the history, the function bar can be clicked.
 Without a terminal (e.g. run as a service), it prints one summary line per update.
 
 Bad networks: a failed update keeps the last good numbers on screen and is retried
 sooner (CONSOLE_RETRY_MIN_S, doubling, up to the interval). Updates run in a
 background thread, so the screen and keys stay responsive while a request waits.
 """
+import dataclasses
 import datetime as dt
 import os
 import sys
@@ -17,7 +18,7 @@ import time
 
 import requests
 
-from . import alerts, config, oauth, profile, store, tui, usage, views
+from . import __version__, alerts, config, oauth, profile, settings, setup_screen, shapes, store, tui, updates, usage, views
 
 LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
 
@@ -79,6 +80,12 @@ class Poller:
 
     def poll(self) -> None:
         self.apply(*self.fetch())
+
+    def set_interval(self, interval: float) -> None:
+        """A shorter interval counts from the last update; a retry or a hold keeps its time."""
+        self.interval = interval
+        if self.failures == 0 and self.held_until is None and self.last_ok is not None:
+            self.next_at = self.last_ok + interval
 
     def update_now(self) -> None:
         """Update at once, unless a rate-limit hold is still running or the user asked a moment ago."""
@@ -218,25 +225,61 @@ class _Worker:
         return not self._thread.is_alive()
 
 
+class Versions:
+    """New versions of this tool: looked for once a day, only while the user wants that."""
+
+    LOOK_EVERY_S = 60.0  # how often to see whether a check is due
+
+    def __init__(self, clock=time.time):
+        self.clock = clock
+        self.info = shapes.UpdateInfo(__version__)
+        self._worker: _Worker | None = None
+        self._look_at: float | None = None
+
+    @property
+    def checking(self) -> bool:
+        return self._worker is not None
+
+    def start(self) -> None:
+        """Check now, in the background."""
+        if self._worker is None:
+            self._worker = _Worker(lambda: (updates.check(self.clock()), None))
+
+    def tick(self, wanted: bool) -> None:
+        if self._worker is not None and self._worker.done():
+            found, error = self._worker.result
+            self.info = found or dataclasses.replace(self.info, error=views.clean_message(error, 60))
+            self._worker = None
+        if not wanted:
+            self._look_at = None  # look at once when it is turned on again
+        elif self._look_at is None or not 0 <= time.monotonic() - self._look_at < self.LOOK_EVERY_S:
+            self._look_at = time.monotonic()
+            if self._worker is None and updates.due(self.info, self.clock()):
+                self.start()
+
+
 def _state(poller: Poller, fetching: bool, tokens: dict | None, prof: "ProfilePoller | None" = None,
            started_at: float | None = None, show_email: bool = False,
-           caster: "alerts.Forecaster | None" = None, web: str | None = None) -> views.State:
+           caster: "alerts.Forecaster | None" = None, web: str | None = None,
+           version: shapes.UpdateInfo | None = None, update_auto: bool = False) -> views.State:
     return views.State(summary=poller.summary, error=poller.error, last_ok=poller.last_ok,
                        next_at=poller.next_at, fetching=fetching, failures=poller.failures,
                        held=poller.held_until is not None, tokens=tokens, now=time.time(),
                        profile=prof.summary if prof else None, profile_error=prof.error if prof else None,
                        extra=poller.extra, ok_count=poller.ok_count, fail_count=poller.fail_count,
-                       started_at=started_at, show_email=show_email, web=web,
+                       started_at=started_at, show_email=show_email, web=web, version=version, update_auto=update_auto,
                        **(dict(alerts=caster.alerts, method=caster.method, reasons=caster.reasons) if caster else {}))
 
 
 def run(interval: int, mouse: bool | None = None,
-        show_email: bool | None = None, method: str | None = None, board=None, web: str | None = None) -> int:
+        show_email: bool | None = None, method: str | None = None, board=None, web: str | None = None,
+        saved: dict | None = None, set_by: dict[str, str] | None = None) -> int:
     """Live view. With a terminal: full-screen htop-style TUI. Without: one log line per update.
 
     board: a web.Dashboard served at the same time. The console then updates the dashboard's own
     data, so both show the same numbers and there is one request per update. web: its address, or
-    why it is off.
+    why it is off. saved and set_by: the settings in use and what overrides them, for the Setup
+    screen; the live ones change while it runs.
     """
     method = method or config.METHOD
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -260,6 +303,24 @@ def run(interval: int, mouse: bool | None = None,
     tokens = _login_status()
     worker: _Worker | None = None
     show_help = False
+    values = {**{name: f.default for name, f in settings.FIELDS.items()}, "interval": interval, "mouse": mouse,
+              "show_email": show_email, "method": method, **(saved or {})}
+    setup: setup_screen.Setup | None = None
+    versions = Versions()
+    versions.info = updates.known(time.time())
+
+    live: dict = {}  # what was running when Setup was opened; it may differ from what Setup can save
+
+    def apply(changes: dict) -> None:
+        """Settings that change while the console runs: what was running, plus these changes."""
+        nonlocal show_email
+        now_in_use = {**live, **changes}
+        show_email = now_in_use["show_email"]
+        if now_in_use["interval"] != poller.interval:
+            poller.set_interval(now_in_use["interval"])
+        if now_in_use["mouse"] != term.mouse:
+            term.set_mouse(now_in_use["mouse"])
+
     try:
         with tui.Terminal(mouse=mouse) as term:
             screen = tui.Screen(term.write)
@@ -276,6 +337,8 @@ def run(interval: int, mouse: bool | None = None,
                     worker = None
                     prof.arm()  # first profile read right after the first usage update
                 caster.settle()
+                in_use = setup.values if setup else values
+                versions.tick(in_use["update_check"] or in_use["update_auto"])
                 if prof_worker is None and prof.due():
                     prof_worker = _Worker(prof.fetch)
                 if prof_worker is not None and prof_worker.done():
@@ -285,15 +348,40 @@ def run(interval: int, mouse: bool | None = None,
                     term.resized = False
                     screen.invalidate()
                 width, height = term.size()
-                state = _state(poller, worker is not None, tokens, prof, started_at, show_email, caster, web)
-                screen.draw(views.render(state, history, panel, width, height, st, show_help),
-                            width, height)
+                state = _state(poller, worker is not None, tokens, prof, started_at, show_email, caster, web,
+                               versions.info, in_use["update_auto"])
+                frame = (setup.render(state, versions.info, width, height, st, versions.checking) if setup
+                         else views.render(state, history, panel, width, height, st, show_help))
+                screen.draw(frame, width, height)
 
                 data = term.read(0.25)
                 if term.eof:  # stdin closed (terminal gone): nothing more can be typed
                     return 0
                 events = decoder.feed(data) if data else decoder.flush()
                 for event in events:
+                    if setup:
+                        action = setup.handle(event, versions.info, width, height)
+                        if action == "changed":
+                            apply(setup.changed)
+                        elif action == "check":
+                            versions.start()
+                        elif action == "save":
+                            try:
+                                changes = setup.changed
+                                if changes.keys() & {"update_check", "update_auto"}:  # they depend on each other
+                                    changes |= {k: setup.values[k] for k in ("update_check", "update_auto")}
+                                if changes:
+                                    settings.save(changes)
+                            except (OSError, ValueError) as e:
+                                setup.message = f"can't save the settings ({type(e).__name__})"
+                                continue
+                            values = dict(setup.values)
+                        elif action == "cancel":
+                            apply({})
+                        if action in ("save", "cancel"):
+                            setup = None
+                            screen.invalidate()
+                        continue
                     action = views.action_for(event, height)
                     if show_help and action != "quit":  # like htop: any key closes help
                         show_help = False
@@ -303,6 +391,11 @@ def run(interval: int, mouse: bool | None = None,
                         return 0  # a pending request is abandoned (daemon thread)
                     if action == "update" and worker is None:
                         poller.update_now()
+                    elif action == "setup":
+                        news = versions.info.newer
+                        live = {"interval": poller.interval, "mouse": term.mouse, "show_email": show_email}
+                        setup = setup_screen.Setup(dict(values), set_by or {}, start="Updates" if news else "Display")
+                        screen.invalidate()
                     elif action == "help":
                         show_help = True
                     elif action == "clear":

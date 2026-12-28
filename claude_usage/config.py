@@ -70,7 +70,10 @@ METHOD = _setting("method")
 PORT = _setting("port")
 WEB = _setting("web")  # dashboard beside the console
 # Exports of other machines: the dashboard reads every *.csv here, `export` and the Import button write here.
-DATA_DIR = Path(_setting("data_dir")).expanduser()
+try:
+    DATA_DIR = settings.folder(_setting("data_dir"))
+except ValueError as e:  # only from the environment: saved values are checked
+    DATA_DIR, SETTINGS_PROBLEM = settings.folder(settings.FIELDS["data_dir"].default), f"CLAUDE_USAGE_DATA_DIR ignored: it {e}"
 MACHINE = _setting("machine") or None  # this computer's name in exports
 SHOW_EMAIL = _setting("show_email")  # else masked
 

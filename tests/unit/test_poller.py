@@ -192,3 +192,18 @@ def test_manual_limit_does_not_delay_scheduled_updates_or_survive_a_clock_change
     now[0] -= 3600          # the computer's clock was set back
     p.update_now()
     assert p.due()
+
+
+def test_new_interval_counts_from_the_last_update():
+    now = [1_800_000_000.0]
+    p = console.Poller(300, fetch=lambda: ({}, None), clock=lambda: now[0])
+    p.poll()
+    now[0] += 100
+    p.set_interval(60)
+    assert p.due()
+    p.poll()
+    p.set_interval(600)
+    assert p.next_at == now[0] + 600
+    p.apply(None, "limited", hold_s=900)
+    p.set_interval(60)
+    assert p.next_at == now[0] + 900 and p.interval == 60   # the hold stays

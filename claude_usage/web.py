@@ -17,6 +17,7 @@ import hmac
 import datetime as dt
 import re
 import secrets
+import socketserver
 import threading
 import time
 import urllib.parse
@@ -320,6 +321,11 @@ class Server(ThreadingHTTPServer):
     def __init__(self, port: int, dashboard: Dashboard):
         self.dashboard = dashboard
         super().__init__((HOST, port), Handler)
+
+    def server_bind(self) -> None:
+        """Without HTTPServer's lookup of the computer's name, which takes seconds on some networks."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = HOST, self.server_address[1]
 
     @property
     def url(self) -> str:

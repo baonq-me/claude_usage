@@ -5,7 +5,10 @@ import tempfile
 
 import pytest
 
-# Before config is imported, and inherited by child processes: never read the developer's own settings.
+# Before config is imported: the developer's own variables must not change a test.
+for name in [n for n in os.environ if n.startswith("CLAUDE_USAGE_")]:
+    del os.environ[name]
+# Also inherited by child processes: never read the developer's own settings.
 os.environ["CLAUDE_USAGE_SETTINGS"] = os.path.join(tempfile.mkdtemp(), "settings.json")
 
 from claude_usage import config, store
