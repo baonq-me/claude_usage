@@ -227,6 +227,26 @@ def test_type_a_name_with_q_spaces_and_other_alphabets():
     assert s.values["machine"] == "q đ日"
 
 
+def type_bytes(s, data):
+    """Real terminal bytes through the decoder; every answer that is not None."""
+    decoder = tui.Decoder()
+    return [a for e in decoder.feed(data) + decoder.flush() if (a := s.handle(e, INFO, W, H))]
+
+
+def test_real_terminal_input():
+    s = setup()
+    assert type_bytes(s, b"\x1b[B ") == ["changed"] and s.changed == {"mouse": False}
+    assert type_bytes(s, b"\t\x1b[B\x1b[B\x1b[C\x1b[B\r\x7f6\r+-") == ["changed"] * 3 and s.changed["port"] == 8766
+    assert type_bytes(s, b"\x1b[21~") == ["save"] and type_bytes(s, b"\x1b") == ["cancel"]
+
+
+def test_pasted_text_is_typed_and_its_newline_accepts():
+    s = setup("Dashboard")
+    press(s, "end", "enter")
+    assert type_bytes(s, "\x1b[200~Mac é\n\x1b[201~".encode()) == ["changed"]
+    assert s.values["machine"] == "mac é"       # the decoder gives small letters only
+
+
 def test_capitals_already_there_stay():
     s = setup("Dashboard", data_dir="/Users/A")
     press(s, "down", "down", "enter", "b", "enter")
