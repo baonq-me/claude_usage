@@ -252,6 +252,7 @@ def test_a_page_that_cannot_be_made_says_so(server, monkeypatch):
 
 
 def test_page_reloads_quickly_only_while_waiting(server, board):
+    board.caster.finish()
     assert "},60000);" in ask(server)[1]
     board.feed._data = (None, {})
     assert "},3000);" in ask(server)[1]
@@ -547,6 +548,16 @@ def test_lazy_dashboard_reads_nothing_until_a_page_is_asked_for(tmp_path):
             time.sleep(0.02)
         board.caster.settle()
         assert board.feed.replies and board.folder.replies and set(board.caster.table) == set(shapes.METHODS)
+
+
+def test_page_reloads_soon_until_the_log_estimates_are_there(server, board):
+    board.caster.finish()
+    board.feed.start = lambda: None                 # the next log read takes a while
+    board.caster.update(board.poller.summary, time.time())
+    assert board.report(8) is not None and "},3000);" in ask(server)[1]
+    board.feed.refresh()
+    board.caster.settle()
+    assert "},60000);" in ask(server)[1]
 
 
 def test_lazy_dashboard_reads_the_logs_for_a_method_that_needs_them(tmp_path):

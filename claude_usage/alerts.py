@@ -28,6 +28,7 @@ class LogFeed:
         # Replies and the volumes made from them are swapped together, so they always match.
         self._data: tuple[list[shapes.Reply] | None, dict[str | None, forecast.Volume]] = (None, {})
         self._thread: threading.Thread | None = None
+        self._starting = threading.Lock()  # the console and a page request may both ask for a refresh
 
     @property
     def replies(self) -> list[shapes.Reply] | None:
@@ -53,10 +54,11 @@ class LogFeed:
 
     def start(self) -> None:
         """Refresh in the background, unless a refresh is still running or nobody needs the logs yet."""
-        if not self.asleep and not self.running():
-            self.started += 1
-            self._thread = threading.Thread(target=self._read, daemon=True)
-            self._thread.start()
+        with self._starting:
+            if not self.asleep and not self.running():
+                self.started += 1
+                self._thread = threading.Thread(target=self._read, daemon=True)
+                self._thread.start()
 
     def wait(self) -> None:
         if self._thread is not None:
@@ -100,6 +102,21 @@ class Forecaster:
             out[w.key] = forecast.estimate(method, w, self.samples.get(w.key), volume, now)
         return out
 
+    @property
+    def pending(self) -> bool:
+        """True while an update still waits for the logs, which are being read."""
+        return self._latest is not None and not self.feed.asleep
+
+    def _fill_table(self, summary: dict | None, now: float) -> None:
+        """The log methods' answers for the web page. A bug in one of them must not stop the console."""
+        for m in shapes.METHODS:
+            if needs_logs(m):
+                try:
+                    self.table[m] = self.estimates(m, summary, now)
+                except Exception as e:  # noqa: BLE001
+                    why = f"can't be estimated ({type(e).__name__})"
+                    self.table[m] = {w.key: shapes.Estimate(m, reason=why) for w in forecast.windows(summary, now)}
+
     def update(self, summary: dict | None, now: float) -> list[tuple[str, float]]:
         """Take one successful update. Returns the windows to alert about and when."""
         for key in self.samples.record(summary, now):  # a new window: the old one's alert is over
@@ -112,7 +129,7 @@ class Forecaster:
             self.feed.start()
             self.table["pace"] = self.estimates("pace", summary, now)
             if self.feed.replies is None or len(self.table) < len(shapes.METHODS):
-                self.table.update({m: self.estimates(m, summary, now) for m in shapes.METHODS if needs_logs(m)})
+                self._fill_table(summary, now)
         if not needs_logs(self.method):
             self._judge(summary, now)
         return self.alerts
@@ -126,7 +143,7 @@ class Forecaster:
             return
         summary, now = self._latest
         self._latest = None
-        self.table.update({m: self.estimates(m, summary, now) for m in shapes.METHODS if needs_logs(m)})
+        self._fill_table(summary, now)
         if needs_logs(self.method):
             self._judge(summary, now)
 

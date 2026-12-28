@@ -185,6 +185,18 @@ def test_no_server_without_a_terminal(monkeypatch):
     assert cli.main([]) == 0 and "board" not in run.call_args.kwargs
 
 
+def test_bad_machine_name_matters_only_with_the_dashboard(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "login", lambda: None)
+    monkeypatch.setattr(cli.config, "MACHINE", "x" * 61)
+    monkeypatch.setattr(cli.console, "run", lambda *a, **k: 0)
+    monkeypatch.setattr(cli.sys, "stdin", mock.Mock(isatty=lambda: False))
+    assert cli.main([]) == 0
+    monkeypatch.setattr(cli.sys, "stdin", mock.Mock(isatty=lambda: True))
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True, raising=False)
+    assert cli.main(["--no-web"]) == 0 and cli.main([]) == 1
+    assert "machine name" in capsys.readouterr().err
+
+
 def test_failed_sign_in_frees_the_port(monkeypatch, capsys):
     def fail():
         raise oauth.AuthError("nope")

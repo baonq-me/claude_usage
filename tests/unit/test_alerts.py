@@ -7,6 +7,7 @@ two-check rule, `pace` never reads logs, log errors never raised, `--once` cover
 windows only. `--method` and `CLAUDE_USAGE_METHOD` choices.
 """
 import datetime as dt
+import threading
 import time
 
 import pytest
@@ -334,3 +335,39 @@ def test_estimates_are_the_same_with_a_longer_log_history():
         tables.append([volume.total(NOW - d * 86400, NOW) for d in range(1, alerts.LOG_DAYS - 1)])
         assert volume.first >= NOW - (alerts.LOG_DAYS + 1) * 86400
     assert tables[0] == tables[1]
+
+
+def test_two_threads_never_read_the_logs_at_the_same_time():
+    busy, most, go = [], [], threading.Event()
+
+    class Slow:
+        error = None
+
+        def refresh(self, since):
+            busy.append(1)
+            most.append(len(busy))
+            go.wait(5)
+            busy.pop()
+            return []
+    feed = alerts.LogFeed(Slow())
+    slow_check = feed.running
+    feed.running = lambda: (slow_check(), time.sleep(0.01))[0]  # widen the gap between check and start
+    threads = [threading.Thread(target=feed.start) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    go.set()
+    feed.wait()
+    assert feed.started == 1 and max(most) == 1
+
+
+def test_a_bug_in_a_page_estimate_never_stops_the_console(monkeypatch):
+    caster = alerts.Forecaster("pace", alerts.LogFeed(Reader()))
+    real = alerts.forecast.estimate
+    monkeypatch.setattr(alerts.forecast, "estimate", lambda m, *a: real(m, *a) if m == "pace" else 1 / 0)
+    summary, now = climbing(0)
+    caster.update(summary, now)
+    caster.finish()
+    assert {e.reason for e in caster.table["odds"].values()} == {"can't be estimated (ZeroDivisionError)"}
+    assert caster.table["pace"] and not caster.pending

@@ -73,9 +73,9 @@ def _console(a) -> int:
     if a.no_web or not (sys.stdin.isatty() and sys.stdout.isatty()):
         login()
         return console.run(a.interval, **options)
+    folder = imports.Folder(a.data_dir, imports.machine_name(a.machine))
     try:
-        server = web.Server(a.port, web.Dashboard(a.interval, a.method, lazy=True,
-                                                  folder=imports.Folder(a.data_dir, a.machine)))
+        server = web.Server(a.port, web.Dashboard(a.interval, a.method, lazy=True, folder=folder))
     except (OSError, OverflowError) as e:
         why = f"port {a.port} is in use" if getattr(e, "errno", None) == errno.EADDRINUSE else f"can't use port {a.port}"
         login()
@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error(f"{a.command} and --once can't be used together")
     if a.weeks is not None and not 1 <= a.weeks <= 5000:
         p.error("--weeks must be at least 1")
-    if a.command or not (a.once or a.no_web):
+    if a.command:
         try:
             a.machine = imports.machine_name(a.machine)
         except ValueError as e:

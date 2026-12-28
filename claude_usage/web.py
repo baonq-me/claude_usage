@@ -259,7 +259,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             nonce = secrets.token_urlsafe(16)
             data = board.page(*wanted)
-            waiting = not data.error and data.summary is None or not data.report_error and data.report is None
+            waiting = not data.error and data.summary is None or not data.report_error and data.report is None \
+                or board.caster.pending
             html = web_page.render(data, weeks=wanted[0], refresh_s=3 if waiting else 60)
             return self._send(200, html.replace("{{NONCE}}", nonce), "text/html", nonce)
         if path in CSV_FILES:

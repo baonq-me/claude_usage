@@ -404,4 +404,5 @@ def test_web_address_in_every_place_it_belongs():
     assert any("Web: off · port 8765 is in use" in l for l in htop(width=60, height=20, web="off · port 8765 is in use")[0])
     assert not any("Web:" in l for l in htop(width=110, height=20)[0])
     assert (views.render_compact(state(web=url), 100, 10, PLAIN))[-1].endswith("r q l · 127.0.0.1:8765")
+    assert (views.render_compact(state(web="off · port 8765 is in use"), 60, 10, PLAIN))[-1].endswith("r q l · web off")
     assert (views.render_compact(state(), 100, 10, PLAIN))[-1].endswith("r q l")

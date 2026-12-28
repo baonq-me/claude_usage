@@ -495,7 +495,7 @@ def render_compact(state: State, width: int, height: int, st: Style) -> list[str
                      + (f" {st.dim('│')} {st.red('limit ~' + alert_when(key, alerts[key], state.now))}" if key in alerts else ""))
     updated = dt.datetime.fromtimestamp(state.last_ok).strftime("%H:%M") if state.last_ok else "--:--"
     footer = [updated, schedule_part(state, st, short=True), login_part(state, st, short=True), "r q l",
-              st.dim(state.web.removeprefix("http://")) if state.web else ""]
+              st.dim(state.web.removeprefix("http://") if state.web.startswith("http") else "web off") if state.web else ""]
     lines.append(st.dim(" · ").join(p for p in footer if p))
     return lines[:max(1, height)]
 
