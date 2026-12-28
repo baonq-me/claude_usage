@@ -17,7 +17,7 @@
   - `imports.py`: the data folder `~/.claude_usage`: `export`, reading other machines' files, saving uploads
   - `merge.py`: parses exported CSV files and combines machines without counting a reply twice; pure
   - `shapes.py`: plain data classes shared by the forecast, log reader, console and web page
-  - `views.py`: htop / compact / line layouts (pure), in-memory history, F2 cycle, key and mouse actions
+  - `views.py`: the htop-style screen (pure), in-memory history, key and mouse actions
   - `web.py`: the local dashboard server, beside the console (one poller for both) or alone with `serve` (127.0.0.1; pages and CSV files, plus the protected import form)
   - `web_page.py`: the dashboard page (HTML and SVG as a string), works without JavaScript; pure
   - `tui.py`: stdlib terminal engine after htop (no curses): key and SGR mouse decoder, scroll panel, function bar, diff screen, terminal restore

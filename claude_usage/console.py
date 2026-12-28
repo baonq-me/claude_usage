@@ -1,8 +1,8 @@
 """Interactive console: shows usage and updates it every POLL_INTERVAL_S.
 
-With a terminal it is a full-screen, htop-style TUI (see views.py for the layouts and
-tui.py for the terminal engine): F2/l cycles htop -> compact -> line, F5/r updates,
-F10/q quits, the mouse wheel scrolls the history, the function bar can be clicked.
+With a terminal it is a full-screen, htop-style TUI (see views.py for the screen and
+tui.py for the terminal engine): F5/r updates, F10/q quits, the mouse wheel scrolls the
+history, the function bar can be clicked.
 Without a terminal (e.g. run as a service), it prints one summary line per update.
 
 Bad networks: a failed update keeps the last good numbers on screen and is retried
@@ -218,10 +218,6 @@ class _Worker:
         return not self._thread.is_alive()
 
 
-MOUSE_ON = "\x1b[?1000h\x1b[?1006h"
-MOUSE_OFF = "\x1b[?1006l\x1b[?1000l"
-
-
 def _state(poller: Poller, fetching: bool, tokens: dict | None, prof: "ProfilePoller | None" = None,
            started_at: float | None = None, show_email: bool = False,
            caster: "alerts.Forecaster | None" = None, web: str | None = None) -> views.State:
@@ -234,7 +230,7 @@ def _state(poller: Poller, fetching: bool, tokens: dict | None, prof: "ProfilePo
                        **(dict(alerts=caster.alerts, method=caster.method, reasons=caster.reasons) if caster else {}))
 
 
-def run(interval: int, layout: str | None = None, mouse: bool | None = None,
+def run(interval: int, mouse: bool | None = None,
         show_email: bool | None = None, method: str | None = None, board=None, web: str | None = None) -> int:
     """Live view. With a terminal: full-screen htop-style TUI. Without: one log line per update.
 
@@ -250,7 +246,6 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
             pass
         return 0
 
-    layout = layout or config.LAYOUT
     mouse = config.MOUSE if mouse is None else mouse
     show_email = config.SHOW_EMAIL if show_email is None else show_email
     started_at = time.time()
@@ -268,8 +263,6 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
     try:
         with tui.Terminal(mouse=mouse) as term:
             screen = tui.Screen(term.write)
-            if mouse and layout != "htop":
-                term.write(MOUSE_OFF)
             while True:
                 if worker is None and poller.due():
                     worker = _Worker(poller.fetch)
@@ -293,7 +286,7 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
                     screen.invalidate()
                 width, height = term.size()
                 state = _state(poller, worker is not None, tokens, prof, started_at, show_email, caster, web)
-                screen.draw(views.render(layout, state, history, panel, width, height, st, show_help),
+                screen.draw(views.render(state, history, panel, width, height, st, show_help),
                             width, height)
 
                 data = term.read(0.25)
@@ -301,7 +294,7 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
                     return 0
                 events = decoder.feed(data) if data else decoder.flush()
                 for event in events:
-                    action = views.action_for(event, layout, height)
+                    action = views.action_for(event, height)
                     if show_help and action != "quit":  # like htop: any key closes help
                         show_help = False
                         screen.invalidate()
@@ -310,12 +303,7 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
                         return 0  # a pending request is abandoned (daemon thread)
                     if action == "update" and worker is None:
                         poller.update_now()
-                    elif action == "layout":
-                        layout = views.next_layout(layout)
-                        if mouse:  # the mouse only does something in htop; elsewhere keep text selection
-                            term.write(MOUSE_ON if layout == "htop" else MOUSE_OFF)
-                        screen.invalidate()
-                    elif action == "help" and layout == "htop":
+                    elif action == "help":
                         show_help = True
                     elif action == "clear":
                         history.clear()

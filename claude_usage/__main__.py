@@ -1,4 +1,4 @@
-"""CLI: python -m claude_usage [--once [--raw]] [--interval N] [--layout htop|compact|line] [--no-mouse]
+"""CLI: python -m claude_usage [--once [--raw]] [--interval N] [--no-mouse]
      [--method pace|routine|odds|all] [--no-web] [--port N]
      python -m claude_usage serve [--port N] [--no-browser] [--interval N] [--method ...]
                                     [--data-dir FOLDER] [--machine NAME]
@@ -70,7 +70,7 @@ def _serve(a) -> int:
 
 def _console(a) -> int:
     """The live console, with the web dashboard beside it. A busy port moves it to the next free one."""
-    options = dict(layout=a.layout, mouse=not a.no_mouse, show_email=a.show_email, method=a.method)
+    options = dict(mouse=not a.no_mouse, show_email=a.show_email, method=a.method)
     if a.no_web or not (sys.stdin.isatty() and sys.stdout.isatty()):
         login()
         return console.run(a.interval, **options)
@@ -103,8 +103,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--raw", action="store_true", help="with --once: print the full JSON response")
     p.add_argument("--interval", type=int, default=config.POLL_INTERVAL_S,
                    help=f"seconds between console updates (default {config.POLL_INTERVAL_S})")
-    p.add_argument("--layout", choices=views.LAYOUTS, default=config.LAYOUT,
-                   help="starting console layout; F2 or l cycles htop -> compact -> line (default %(default)s)")
     p.add_argument("--show-email", action="store_true", default=config.SHOW_EMAIL,
                    help="show the full account email in the console header (masked by default)")
     p.add_argument("--no-mouse", action="store_true", default=not config.MOUSE,
@@ -122,7 +120,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="with the dashboard and export: this computer's name in exports (default: machine- and a short code)")
     p.add_argument("--weeks", type=int, metavar="N",
                    help="with export: only the last N full weeks and this one (default: everything)")
+    p.add_argument("--layout", nargs="?", const="", help=argparse.SUPPRESS)  # removed; only for a clear message
     a = p.parse_args(argv)
+    if a.layout is not None:
+        p.error("--layout was removed: the console has a single screen now")
     if a.command and a.once:
         p.error(f"{a.command} and --once can't be used together")
     if a.weeks is not None and not 1 <= a.weeks <= 5000:
@@ -134,8 +135,6 @@ def main(argv: list[str] | None = None) -> int:
             p.error(str(e))
     if a.method not in shapes.METHOD_CHOICES:  # likewise a bad CLAUDE_USAGE_METHOD
         p.error(f"invalid method {a.method!r} (choose from {', '.join(shapes.METHOD_CHOICES)})")
-    if a.layout not in views.LAYOUTS:  # a bad CLAUDE_USAGE_LAYOUT default isn't checked by argparse
-        p.error(f"invalid layout {a.layout!r} (choose from {', '.join(views.LAYOUTS)})")
 
     try:
         if a.command == "serve":

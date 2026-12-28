@@ -40,8 +40,7 @@ REFRESH_MARGIN_S = 300  # refresh 5 min before expiry
 DEFAULT_REFRESH_TTL_S = 30 * 86400  # assumed login lifetime when the server gives none (as Claude Code)
 POLL_INTERVAL_S = int(os.environ.get("CLAUDE_USAGE_INTERVAL", "300"))  # console update period
 
-# Console screen (htop-style TUI). LAYOUT is the starting layout; F2 / l cycles htop -> compact -> line.
-LAYOUT = os.environ.get("CLAUDE_USAGE_LAYOUT", "htop").strip().lower() or "htop"
+# Console screen (htop-style TUI).
 MOUSE = os.environ.get("CLAUDE_USAGE_MOUSE", "1").strip().lower() not in ("0", "false", "no", "off")
 WHEEL_ROWS = max(1, int(os.environ.get("CLAUDE_USAGE_WHEEL_ROWS", "3")))  # history rows per wheel notch
 # Early-limit alerts: how to judge whether a limit will be reached before it resets.
