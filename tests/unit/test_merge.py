@@ -167,6 +167,13 @@ def test_a_huge_field_is_damage_and_the_csv_limit_stays(huge):
     assert csv.field_size_limit() == limit
 
 
+def test_a_huge_field_over_several_lines():
+    limit = csv.field_size_limit()
+    parsed = read(line(), line(project='"' + ("x" * 100_000 + "\n") * 2 + '"'), line())
+    assert len(parsed.replies) == 2 and parsed.unreadable >= 1
+    assert csv.field_size_limit() == limit
+
+
 def test_the_longest_names_fit():
     assert only(read(line(project="x" * 300, machine="'=" + "y" * 299))).machine == "=" + "y" * 299
 
@@ -212,6 +219,10 @@ def test_machine_names():
 @pytest.mark.parametrize("own", ["=mac", "'=mac", "mac"])
 def test_our_own_name_is_recognised_in_our_export(own):
     assert only(parse(export([reply(1, LOCAL)], own), own)).machine == LOCAL
+
+
+def test_without_an_own_name_this_computer_means_this_one():
+    assert only(read(line(machine=LOCAL), own=LOCAL)).machine == LOCAL
 
 
 def test_an_empty_machine_is_never_this_computer():
