@@ -10,7 +10,7 @@ import html
 import math
 from urllib.parse import urlencode
 
-from . import shapes, views
+from . import shapes
 
 NONCE = "{{NONCE}}"
 WEEK_CHOICES = (4, 8, 12)
@@ -27,7 +27,7 @@ CSS = """
 :root{color-scheme:light;
 --page:#f6f6f4;--surface:#ffffff;--surface-2:#fafaf9;--ink:#191919;--ink-2:#666666;--ink-3:#8a8a8a;
 --grid:#e7e7e7;--axis:#c2c2c2;--border:rgba(11,11,11,.10);
---opus:#257de0;--fable:#f47230;--sonnet:#00b894;--haiku:#6a4ce2;--mythos:#ee7fac;--other:#9a9a9a;
+--opus:#257de0;--fable:#f47230;--sonnet:#00b894;--haiku:#6a4ce2;--mythos:#ee7fac;--other:#727272;--proj:#9a9a9a;
 --good:#0aac23;--warn:#fbb315;--crit:#dc3c3d;
 --warn-bg:#fff6e0;--warn-bd:#f2c45a;--warn-ink:#5c4000;
 --h0:#f0f1f3;--h1:#cce3fd;--h2:#9dc8f7;--h3:#519ced;--h4:#2370cd;--h5:#0f4a96;
@@ -35,7 +35,7 @@ CSS = """
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;
 --page:#0b0b0b;--surface:#191919;--surface-2:#202020;--ink:#efefef;--ink-2:#9c9c9c;--ink-3:#7a7a7a;
 --grid:#303030;--axis:#474747;--border:rgba(255,255,255,.10);
---opus:#338ced;--fable:#e76624;--sonnet:#00a888;--haiku:#9887ef;--mythos:#e24d8b;--other:#7a7a7a;
+--opus:#338ced;--fable:#e76624;--sonnet:#00a888;--haiku:#9887ef;--mythos:#e24d8b;--other:#b5b5b5;--proj:#7a7a7a;
 --warn-bg:#2a2210;--warn-bd:#6b5317;--warn-ink:#f5d27a;
 --h0:#242424;--h1:#0e3d7e;--h2:#1757ac;--h3:#2370cd;--h4:#519ced;--h5:#9dc8f7;
 --accent-bg:#16263b;--accent-ink:#84b9f3;}}
@@ -123,7 +123,7 @@ svg.ob{width:56px;height:6px;flex:none}
 .legend span,.fam{display:inline-flex;align-items:center;gap:6px}
 svg.sw{width:10px;height:10px;flex:none}
 .c-opus{fill:var(--opus)}.c-fable{fill:var(--fable)}.c-sonnet{fill:var(--sonnet)}
-.c-haiku{fill:var(--haiku)}.c-mythos{fill:var(--mythos)}.c-other,.c-proj{fill:var(--other)}
+.c-haiku{fill:var(--haiku)}.c-mythos{fill:var(--mythos)}.c-other{fill:var(--other)}.c-proj{fill:var(--proj)}
 svg.chart{display:block;width:100%;min-width:880px;height:auto}
 svg text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .gl{stroke:var(--grid);stroke-width:1}.axis{stroke:var(--axis);stroke-width:1}
@@ -204,7 +204,8 @@ def _pct(part: float, whole: float) -> float:
 def _span(seconds: float) -> str:
     """Time left without seconds: 2d16h, 1h06m, 4m, under 1m."""
     if seconds >= 3600:
-        return views.short_span(seconds)
+        h, m = divmod(int(seconds) // 60, 60)
+        return f"{h // 24}d{h % 24}h" if h >= 24 else f"{h}h{m:02d}m"
     return f"{int(seconds // 60)}m" if seconds >= 60 else "under 1m"
 
 
@@ -278,8 +279,12 @@ def _label(data: shapes.PageData, key: str) -> str:
 
 
 def _reset_at(data: shapes.PageData, key: str) -> float | None:
-    when = views.parse_ts(((data.summary or {}).get(key) or {}).get("resets_at"))
-    return when.timestamp() if when else None
+    """A window's reset as Unix seconds; None when it is missing or unreadable."""
+    text = ((data.summary or {}).get(key) or {}).get("resets_at")
+    try:
+        return dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError, OverflowError, OSError):
+        return None
 
 
 def _alert(data: shapes.PageData) -> str:
@@ -459,7 +464,7 @@ def _stack(week: shapes.Week, parts: dict[str, int], x: float, width: float, bas
     y = base
     for family, tokens in parts.items():
         gap = 2 if below else 0  # surface gap between segments
-        bottom = base - below * scale - gap
+        bottom = min(base - below * scale, y) - gap  # above the last segment as drawn, slivers included
         below += tokens
         y = min(base - below * scale, bottom - 1)  # at least a sliver, so no use is hidden
         tip = f"<title>{week.name} (from {_day(week.start)}) · {family} {fmt(tokens)}</title>"

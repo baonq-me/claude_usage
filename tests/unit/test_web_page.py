@@ -347,6 +347,14 @@ def test_chart_labels_fit_and_never_touch(weeks, by):
         assert float(a["height"]) > 0
 
 
+def test_tiny_segments_stay_visible_side_by_side():
+    week = Week(dt.date(2026, 12, 21))
+    parts = {"Opus": 5_000_000, "Fable": 1, "Sonnet": 1, "Other": 1}
+    marks, top, middles = web_page._stack(week, parts, 0, 50, 252, 200 / 5_000_003)
+    ys = list(middles.values())
+    assert marks.count("<title>") == 4 and all(a - b >= 2.9 for a, b in zip(ys, ys[1:])) and top < ys[-1]
+
+
 @pytest.mark.parametrize("top", [1, 3, 7, 99, 100, 101, 340_000, 1e6, 2.9e6, 3e6, 9.9e9])
 def test_axis_covers_the_tallest_week(top):
     ticks = web_page._axis(top)
