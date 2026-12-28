@@ -167,11 +167,10 @@ def test_once_works_when_profile_fails(monkeypatch, capsys):
 @pytest.mark.parametrize("env, on", [("", True), ("0", False), ("off", False), ("1", True), (None, True)])
 def test_web_setting(monkeypatch, env, on):
     import runpy
-    from claude_usage import config
     monkeypatch.delenv("CLAUDE_USAGE_WEB", raising=False)
     if env is not None:
         monkeypatch.setenv("CLAUDE_USAGE_WEB", env)
-    assert runpy.run_path(config.__file__)["WEB"] is on
+    assert runpy.run_module("claude_usage.config")["WEB"] is on
 
 
 def test_no_server_without_a_terminal(monkeypatch):

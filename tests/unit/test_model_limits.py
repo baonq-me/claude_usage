@@ -121,7 +121,7 @@ def test_allowlist_parsed_from_environment():
     code = "from claude_usage import config; print(config.MODEL_LIMITS)"
     repo = Path(__file__).resolve().parents[2]
     run = lambda v: subprocess.run([sys.executable, "-c", code], cwd=repo, capture_output=True, text=True,
-                                   env={**{k: x for k, x in os.environ.items() if not k.startswith("CLAUDE_")},
+                                   env={**{k: x for k, x in os.environ.items() if (not k.startswith("CLAUDE_") or k == "CLAUDE_USAGE_SETTINGS")},
                                         **({} if v is None else {"CLAUDE_MODEL_LIMITS": v})}).stdout.strip()
     assert run(None) == "['Fable']"
     assert run(" Fable , Opus ,") == "['Fable', 'Opus']"

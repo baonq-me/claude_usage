@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "claude_usage"
+description = "Shows how much of a Claude subscription limit is left, in the terminal and in a local dashboard. Unofficial."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dynamic = ["version", "dependencies"]
+
+[project.urls]
+Homepage = "https://github.com/baonq-me/claude_usage"
+
+[project.scripts]
+claude_usage = "claude_usage.__main__:main"
+
+[tool.setuptools]
+packages = ["claude_usage"]
+
+[tool.setuptools.dynamic]
+version = { attr = "claude_usage.__version__" }
+dependencies = { file = ["requirements.txt"] }

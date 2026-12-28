@@ -1,7 +1,12 @@
 """Shared fixtures. Tests never touch the network: HTTP is mocked or served on 127.0.0.1."""
+import os
 import socket
+import tempfile
 
 import pytest
+
+# Before config is imported, and inherited by child processes: never read the developer's own settings.
+os.environ["CLAUDE_USAGE_SETTINGS"] = os.path.join(tempfile.mkdtemp(), "settings.json")
 
 from claude_usage import config, store
 

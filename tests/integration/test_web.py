@@ -460,7 +460,7 @@ def test_file_content_with_dashes_and_line_ends_survives():
 # --- the command -----------------------------------------------------------------------------------
 
 def serve_env(fake, tmp_path):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_") and not k.lower().endswith("_proxy")}
+    env = {k: v for k, v in os.environ.items() if (not k.startswith("CLAUDE_") or k == "CLAUDE_USAGE_SETTINGS") and not k.lower().endswith("_proxy")}
     return {**env, "CLAUDE_TOKEN_URL": fake.token_url, "CLAUDE_USAGE_URL": fake.usage_url,
             "CLAUDE_PROFILE_URL": fake.profile_url, "CLAUDE_CONFIG_DIR": str(tmp_path), "CLAUDE_USAGE_DATA_DIR": str(tmp_path / "data"),
             "PYTHONPATH": str(REPO), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",

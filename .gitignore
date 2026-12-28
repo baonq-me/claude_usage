@@ -10,3 +10,7 @@ pending.json
 # local developer credentials (e.g. the GitHub token used for git push); never committed
 .env
 .env.*
+# package builds
+build/
+dist/
+*.egg-info/

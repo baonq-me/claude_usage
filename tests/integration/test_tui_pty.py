@@ -77,7 +77,7 @@ class App:
     def __init__(self, tmp_path, cols=60, rows=20, mouse=True, argv=None):
         self.master, slave = pty.openpty()
         self.resize(cols, rows, signal_child=False)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
+        env = {k: v for k, v in os.environ.items() if (not k.startswith("CLAUDE_") or k == "CLAUDE_USAGE_SETTINGS")}
         env.update(NO_COLOR="1", TERM="xterm-256color", CLAUDE_CONFIG_DIR=str(tmp_path), CLAUDE_USAGE_DATA_DIR=str(tmp_path / "data"))
         run = CONSOLE.format(mouse=mouse) if argv is None else PROGRAM.format(argv=argv)
         self.proc = subprocess.Popen(

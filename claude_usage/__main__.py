@@ -9,6 +9,7 @@ when the program exits.
 """
 import argparse
 import json
+import os
 import sys
 import threading
 import time
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import requests
 
-from . import alerts, config, console, imports, oauth, profile, shapes, usage, views, web
+from . import alerts, config, console, imports, oauth, profile, settings, shapes, usage, views, web
 
 MAX_CODE_ATTEMPTS = 3
 
@@ -70,8 +71,8 @@ def _serve(a) -> int:
 
 def _console(a) -> int:
     """The live console, with the web dashboard beside it. A busy port moves it to the next free one."""
-    options = dict(mouse=not a.no_mouse, show_email=a.show_email, method=a.method)
-    if a.no_web or not (sys.stdin.isatty() and sys.stdout.isatty()):
+    options = dict(mouse=a.mouse, show_email=a.show_email, method=a.method)
+    if not a.web or not (sys.stdin.isatty() and sys.stdout.isatty()):
         login()
         return console.run(a.interval, **options)
     folder = imports.Folder(a.data_dir, imports.machine_name(a.machine))
@@ -92,6 +93,22 @@ def _export(a) -> int:
     return 0
 
 
+def _fill_settings(a) -> dict[str, str]:
+    """Settings without a flag come from config. Returns what overrides the saved ones: name -> flag or variable."""
+    set_by = {}
+    for name, value in {"interval": config.POLL_INTERVAL_S, "mouse": config.MOUSE, "show_email": config.SHOW_EMAIL,
+                        "method": config.METHOD, "web": config.WEB, "port": config.PORT,
+                        "data_dir": config.DATA_DIR, "machine": config.MACHINE}.items():
+        if getattr(a, name) is None:
+            setattr(a, name, value)
+        else:
+            set_by[name] = "--" + name.replace("_", "-")
+    for name, f in settings.FIELDS.items():
+        if os.environ.get(f.env, "").strip():
+            set_by.setdefault(name, f.env)
+    return set_by
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="claude_usage",
@@ -101,22 +118,23 @@ def main(argv: list[str] | None = None) -> int:
                         "export: write this computer's token counts to a file for another machine's dashboard (no sign-in)")
     p.add_argument("--once", action="store_true", help="print usage once and exit instead of the live console")
     p.add_argument("--raw", action="store_true", help="with --once: print the full JSON response")
-    p.add_argument("--interval", type=int, default=config.POLL_INTERVAL_S,
+    p.add_argument("--interval", type=int,
                    help=f"seconds between console updates (default {config.POLL_INTERVAL_S})")
-    p.add_argument("--show-email", action="store_true", default=config.SHOW_EMAIL,
+    p.add_argument("--show-email", action=argparse.BooleanOptionalAction, default=None,
                    help="show the full account email in the console header (masked by default)")
-    p.add_argument("--no-mouse", action="store_true", default=not config.MOUSE,
-                   help="don't capture the mouse (keeps normal text selection; the wheel won't scroll)")
-    p.add_argument("--method", choices=shapes.METHOD_CHOICES, default=config.METHOD,
+    p.add_argument("--mouse", action=argparse.BooleanOptionalAction, default=None,
+                   help="capture the mouse; with --no-mouse text can be selected normally and the wheel doesn't scroll")
+    p.add_argument("--method", choices=shapes.METHOD_CHOICES,
                    help="how early-limit alerts are estimated: pace uses live readings only; routine, odds and "
-                        "all (two must agree) also read token counts from Claude Code's local logs (default %(default)s)")
-    p.add_argument("--port", type=int, default=config.PORT, help="port of the web dashboard, on this computer only (default %(default)s); if it is taken, the next free one")
-    p.add_argument("--no-web", action="store_true", default=not config.WEB,
-                   help="only the live console, without the web dashboard beside it")
+                        f"all (two must agree) also read token counts from Claude Code's local logs (default {config.METHOD})")
+    p.add_argument("--port", type=int,
+                   help=f"port of the web dashboard, on this computer only (default {config.PORT}); if it is taken, the next free one")
+    p.add_argument("--web", action=argparse.BooleanOptionalAction, default=None,
+                   help="with --no-web: only the live console, without the web dashboard beside it")
     p.add_argument("--no-browser", action="store_true", help="with serve: don't open the page in a browser")
-    p.add_argument("--data-dir", "--out", type=lambda s: Path(s).expanduser(), default=config.DATA_DIR, metavar="FOLDER",
-                   help="with the dashboard and export: folder for the files of all machines (default %(default)s)")
-    p.add_argument("--machine", default=config.MACHINE, metavar="NAME",
+    p.add_argument("--data-dir", "--out", type=lambda s: Path(s).expanduser(), metavar="FOLDER",
+                   help="with the dashboard and export: folder for the files of all machines (default ~/.claude_usage)")
+    p.add_argument("--machine", metavar="NAME",
                    help="with the dashboard and export: this computer's name in exports (default: machine- and a short code)")
     p.add_argument("--weeks", type=int, metavar="N",
                    help="with export: only the last N full weeks and this one (default: everything)")
@@ -124,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     if a.layout is not None:
         p.error("--layout was removed: the console has a single screen now")
+    a.set_by = _fill_settings(a)
     if a.command and a.once:
         p.error(f"{a.command} and --once can't be used together")
     if a.weeks is not None and not 1 <= a.weeks <= 5000:

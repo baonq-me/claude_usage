@@ -141,3 +141,15 @@ class PageData:
     report_error: str | None = None         # e.g. "no Claude Code logs found"
     imports: list[ImportResult] = field(default_factory=list)   # the latest import, or files that need attention
     import_token: str = ""                  # goes into the import form; "" = no form
+
+
+@dataclass(frozen=True)
+class UpdateInfo:
+    """What is known about new versions of this tool."""
+    current: str                        # the running version, "1.0.0"
+    kind: str = "package"               # "package": can install updates itself; "git": a clone, never changed; "other"
+    latest: str | None = None           # newest final release seen, may equal current; None = never checked
+    notes: tuple[str, ...] = ()         # its release notes as plain, display-safe lines
+    checked_at: float | None = None     # last successful check
+    error: str | None = None            # why the latest check failed, display-safe
+    newer: bool = False                 # latest is newer than current
