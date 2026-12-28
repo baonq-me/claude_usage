@@ -17,7 +17,7 @@ import time
 
 import requests
 
-from . import config, oauth, profile, store, tui, usage, views
+from . import alerts, config, oauth, profile, store, tui, usage, views
 
 LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
 
@@ -166,14 +166,16 @@ def relogin_text(tokens: dict | None, now: float) -> str | None:
     return f"login again by {when:%a %d %b %Y %H:%M} (in {_fmt_span(at - now)}){approx}"
 
 
-def _run_plain(interval: int) -> None:
+def _run_plain(interval: int, method: str = "pace") -> None:
     """One log line per update. Logs often end up on disk, so the only account detail is the
     plan name: never the person's name or email."""
     poller = Poller(interval)
     prof = ProfilePoller()
+    caster = alerts.Forecaster(method)
     while True:
         poller.poll()
         if poller.error is None:
+            caster.update(poller.summary, time.time())
             prof.arm()
         if prof.due():
             prof.poll()
@@ -186,7 +188,8 @@ def _run_plain(interval: int) -> None:
                      f"(resets {views.reset_label(k, w['resets_at'])})" for k, w in poller.summary.items()]
             relogin = relogin_text(_login_status(), time.time())
             plan = (prof.summary or {}).get("plan")
-            extra = ([f"plan {plan}"] if plan else []) + ([relogin] if relogin else [])
+            alert = views.alert_text(views.State(summary=poller.summary, alerts=caster.alerts))
+            extra = ([f"alert: {alert}"] if alert else []) + ([f"plan {plan}"] if plan else []) + ([relogin] if relogin else [])
             print(f"{stamp} " + " | ".join(parts + extra), flush=True)
         time.sleep(max(0.0, poller.next_at - time.time()))
 
@@ -214,21 +217,24 @@ MOUSE_OFF = "\x1b[?1006l\x1b[?1000l"
 
 
 def _state(poller: Poller, fetching: bool, tokens: dict | None, prof: "ProfilePoller | None" = None,
-           started_at: float | None = None, show_email: bool = False) -> views.State:
+           started_at: float | None = None, show_email: bool = False,
+           caster: "alerts.Forecaster | None" = None) -> views.State:
     return views.State(summary=poller.summary, error=poller.error, last_ok=poller.last_ok,
                        next_at=poller.next_at, fetching=fetching, failures=poller.failures,
                        held=poller.held_until is not None, tokens=tokens, now=time.time(),
                        profile=prof.summary if prof else None, profile_error=prof.error if prof else None,
                        extra=poller.extra, ok_count=poller.ok_count, fail_count=poller.fail_count,
-                       started_at=started_at, show_email=show_email)
+                       started_at=started_at, show_email=show_email,
+                       **(dict(alerts=caster.alerts, method=caster.method, reasons=caster.reasons) if caster else {}))
 
 
 def run(interval: int, layout: str | None = None, mouse: bool | None = None,
-        show_email: bool | None = None) -> int:
+        show_email: bool | None = None, method: str | None = None) -> int:
     """Live view. With a terminal: full-screen htop-style TUI. Without: one log line per update."""
+    method = method or config.METHOD
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         try:
-            _run_plain(interval)
+            _run_plain(interval, method)
         except KeyboardInterrupt:
             pass
         return 0
@@ -242,6 +248,7 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
     st = views.Style(enabled="NO_COLOR" not in os.environ)
     poller = Poller(interval)
     history = views.History()
+    caster = alerts.Forecaster(method)
     panel = tui.Panel()
     decoder = tui.Decoder()
     tokens = _login_status()
@@ -257,6 +264,8 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
                     worker = _Worker(poller.fetch)
                 if worker is not None and worker.done():
                     poller.apply(*worker.result)
+                    if worker.result[0] is not None:
+                        caster.update(poller.summary, time.time())
                     history.record(time.time(), worker.result[0], poller.error,
                                    held=poller.held_until is not None)
                     tokens = _login_status()  # a fetch may have refreshed (and replaced) tokens
@@ -271,7 +280,7 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
                     term.resized = False
                     screen.invalidate()
                 width, height = term.size()
-                state = _state(poller, worker is not None, tokens, prof, started_at, show_email)
+                state = _state(poller, worker is not None, tokens, prof, started_at, show_email, caster)
                 screen.draw(views.render(layout, state, history, panel, width, height, st, show_help),
                             width, height)
 

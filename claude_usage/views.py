@@ -170,6 +170,10 @@ class State:
     fail_count: int = 0
     started_at: float | None = None
     show_email: bool = False
+    # early-limit alerts (alerts.Forecaster)
+    alerts: list = field(default_factory=list)    # (window key, expected time), soonest first
+    method: str = "pace"
+    reasons: dict = field(default_factory=dict)   # window label -> why it has no estimate
 
 
 @dataclass
@@ -287,6 +291,38 @@ def meter_plan(state: State, st: Style) -> str | None:
     return " · ".join(x for x in parts if x) or None
 
 
+def alert_when(key: str, at: float, now: float) -> str:
+    """'23:20', or 'Wed 10:30' on another day (a 5-hour window never needs the day)."""
+    when, today = dt.datetime.fromtimestamp(at), dt.datetime.fromtimestamp(now)
+    return f"{when:%H:%M}" if key == "five_hour" or when.date() == today.date() else f"{when:%a %H:%M}"
+
+
+def current_alerts(state: State) -> list[tuple[str, float]]:
+    """Alerts for windows still on screen whose expected time hasn't passed."""
+    return [(k, at) for k, at in state.alerts if k in (state.summary or {}) and at > state.now]
+
+
+def alert_text(state: State, room: int | None = None) -> str | None:
+    """One line for all alerts, or None. With `room`, the longest wording that fits.
+
+    One limit: '7-day limit likely ~Wed 10:30, 1d4h early'. Several share the line:
+    '5-hour ~23:20 + 7-day ~Wed 10:30'.
+    """
+    found = current_alerts(state)
+    if not found:
+        return None
+    names = [f"{_label(k, state.summary[k])} ~{alert_when(k, at, state.now)}" for k, at in found]
+    if len(found) == 1:
+        key, at = found[0]
+        label, when = _label(key, state.summary[key]), alert_when(key, at, state.now)
+        reset = parse_ts(state.summary[key]["resets_at"])
+        early = f", {short_span(reset.timestamp() - at)} early" if reset else ""
+        forms = [f"{label} limit likely ~{when}{early}", f"{label} likely ~{when}{early}", f"{label} limit ~{when}", names[0]]
+    else:
+        forms = [" + ".join(names)] + [" + ".join(names[:n]) + f" +{len(names) - n}" for n in range(len(names) - 1, 0, -1)]
+    return next((f for f in forms if room is None or len(f) <= room), forms[-1])
+
+
 def meter_extra(state: State, st: Style) -> str | None:
     e = state.extra
     if e is None:
@@ -343,24 +379,26 @@ def meter_uptime(state: State, st: Style) -> str | None:
     return st.bold(short_span(state.now - state.started_at)) if state.started_at else None
 
 
-def text_meters(state: State, st: Style) -> list[tuple[str, str]]:
+def text_meters(state: State, st: Style, room: int | None = None) -> list[tuple[str, str]]:
     """(label, value) pairs in htop's right-column order; meters with nothing to say are left out."""
+    alert = alert_text(state, room - len("Alert: ") if room else None)
     rows = [("Account", meter_account(state, st)), ("Plan", meter_plan(state, st)),
+            ("Alert", st.red(alert) if alert else None),
             ("Extra usage", meter_extra(state, st)), ("Sign-in", meter_signin(state, st)),
             ("Updates", meter_updates(state, st)), ("Uptime", meter_uptime(state, st))]
     return [(label, value) for label, value in rows if value]
 
 
 def _text_meter(label: str, value: str, st: Style) -> str:
-    return f"{st.cyan(label + ':')} {value}"
+    return f"{(st.red if label == 'Alert' else st.cyan)(label + ':')} {value}"
 
 
 def header(state: State, width: int, st: Style) -> list[str]:
     """htop header: bar meters on the left, text meters on the right (stacked when narrow)."""
-    texts = [_text_meter(l, v, st) for l, v in text_meters(state, st)]
+    left_w = width // 2
+    right_w = width - left_w - 1
+    texts = [_text_meter(l, v, st) for l, v in text_meters(state, st, right_w if width >= WIDE else width - 1)]
     if width >= WIDE:
-        left_w = width // 2
-        right_w = width - left_w - 1
         bars = bar_meters(state, left_w, st)
         rows = max(len(bars), len(texts))
         bars += [""] * (rows - len(bars))
@@ -408,6 +446,12 @@ def _meter(label: str, lw: int, used: float, text: str, width: int, st: Style) -
     return f" {label:<{lw}} {st.dim('[')}{st.level(used, bar)}{pad}{st.dim(text)}{st.dim(']')}"
 
 
+def alert_help(state: State) -> list[str]:
+    """Help lines about the alerts: the method in use, and windows without an estimate."""
+    return [f" Alerts use '{state.method}' (--method): shown when a limit is likely well before its reset"] + [
+        f"   {label}: no estimate, {reason}" for label, reason in state.reasons.items()]
+
+
 def render_htop(state: State, history: History, panel: tui.Panel, width: int, height: int,
                 st: Style, show_help: bool = False) -> list[str]:
     lines = header(state, width, st)
@@ -417,6 +461,7 @@ def render_htop(state: State, history: History, panel: tui.Panel, width: int, he
         if show_help:
             body = [st.bold(HELP[0])] + [st.cyan(h) if i < len(HELP) - 2 else st.dim(h)
                                          for i, h in enumerate(HELP[1:], 1)]
+            body += [tui.fit(h, width).rstrip() for h in alert_help(state)]
             lines += body[:room] + [""] * max(0, room - len(body))
         else:
             lines.append(st.header(tui.fit(history.header(), width)))
@@ -439,12 +484,14 @@ def render_compact(state: State, width: int, height: int, st: Style) -> list[str
     lines = [top] if top else []
     if not summary:
         lines.append(st.dim("waiting for first update…"))
+    alerts = dict(current_alerts(state))
     for key, w in summary.items():
         filled = round(bar_w * min(max(w["used"], 0.0), 100.0) / 100)
         bar = st.level(w["used"], "█" * filled) + st.dim("░" * (bar_w - filled))
         when = short_when(w["resets_at"], state.now)
         lines.append(f"{_label(key, w):<{lw}} {bar} {w['used']:>3.0f}% {st.dim('│')} "
-                     f"{until(w['resets_at'], state.now, key):>6}  {st.dim(when)}")
+                     f"{until(w['resets_at'], state.now, key):>6}  {st.dim(when)}"
+                     + (f" {st.dim('│')} {st.red('limit ~' + alert_when(key, alerts[key], state.now))}" if key in alerts else ""))
     updated = dt.datetime.fromtimestamp(state.last_ok).strftime("%H:%M") if state.last_ok else "--:--"
     footer = [updated, schedule_part(state, st, short=True), login_part(state, st, short=True), "r q l"]
     lines.append(st.dim(" · ").join(p for p in footer if p))
@@ -454,9 +501,11 @@ def render_compact(state: State, width: int, height: int, st: Style) -> list[str
 def render_line(state: State, width: int, height: int, st: Style) -> list[str]:
     summary = state.summary or {}
     parts = []
+    alerts = dict(current_alerts(state))
     for key, w in summary.items():
         pct = st.level(w["used"], f"{w['used']:.0f}%")
-        parts.append(f"{SHORT.get(key, _label(key, w))} {pct} {until(w['resets_at'], state.now, key)}")
+        parts.append(f"{SHORT.get(key, _label(key, w))} {pct} {until(w['resets_at'], state.now, key)}"
+                     + (" " + st.red("!" + alert_when(key, alerts[key], state.now).replace(" ", "")) if key in alerts else ""))
     parts = parts or ["waiting…"]
     tail = schedule_part(state, st, short=True)
     login = login_part(state, st, short=True)

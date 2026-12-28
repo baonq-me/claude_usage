@@ -47,6 +47,7 @@ python -m claude_usage
    - The email is masked unless you pass `--show-email`. Your name and email appear only on this screen, never in `--once` or log output.
    - Meters show each window's use and the countdown to its reset. The Fable row appears only when your plan reports a Fable weekly limit.
    - The history below them scrolls with the **mouse wheel**. The function keys can be pressed or clicked.
+   - A red **Alert** row appears only when a limit is likely to be reached well before it resets, e.g. `Alert: 5-hour ~23:20 + 7-day ~Wed 10:30`. See [how it is estimated](docs/console.md#early-limit-alerts).
    - `F2` (or `l`) cycles the layout: htop → compact (4 lines) → line (1 line).
    - It updates every 5 minutes. On a bad network it keeps the last numbers and retries by itself.
 
@@ -56,6 +57,7 @@ python -m claude_usage
 | `--once --raw` | Print the full JSON response |
 | `--interval N` | Seconds between console updates (default 300) |
 | `--layout htop\|compact\|line` | Starting layout (default `htop`) |
+| `--method pace\|routine\|odds\|all` | How early-limit alerts are estimated (default `pace`). The others also read token counts from Claude Code's local logs |
 | `--no-mouse` | Don't capture the mouse (normal text selection) |
 | `--show-email` | Show the full account email in the header (masked by default) |
 
