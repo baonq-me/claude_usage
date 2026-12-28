@@ -93,14 +93,14 @@ def machine(monkeypatch, web):
     def run(args, wait, folder, lock=None):
         fake.ran.append(args)
         if "--version" in args:
-            return (1, "", "") if fake.version in fake.broken else (0, fake.version + "\n", "")
+            return (1, "") if fake.version in fake.broken else (0, fake.version + "\n")
         fake.on_pip()
         target = os.path.basename(args[-1]).split("-")[1]
         assert os.path.exists(args[-1]) and os.path.dirname(args[-1]) == str(folder)
         if target in fake.pip_fails:
-            return 1, "", "ERROR"
+            return 1, "ERROR"
         fake.version = target
-        return 0, "", ""
+        return 0, ""
     monkeypatch.setattr(updates, "_run", run)
     monkeypatch.setattr(updates, "kind", lambda: "package")
     for v in ("1.0.0", "1.1.0"):
@@ -230,6 +230,7 @@ def test_kind(monkeypatch, tmp_path):
     folder = tmp_path / "lib" / "claude_usage"
     folder.mkdir(parents=True)
     monkeypatch.setattr(updates, "__file__", str(folder / "updates.py"))
+    monkeypatch.setattr(updates.sys, "base_prefix", "elsewhere")     # as in a virtual environment
     found = []
     monkeypatch.setattr(updates.importlib.metadata, "distributions", lambda name: found)
     assert updates.kind() == "other"

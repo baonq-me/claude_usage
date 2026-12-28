@@ -62,10 +62,6 @@ class UpdateError(Exception):
         self.lasting = lasting
 
 
-class _Busy(UpdateError):
-    """Another program is updating right now."""
-
-
 def _parts(version: object) -> tuple[int, ...] | None:
     """(1, 2, 3) for a final version "1.2.3", else None."""
     found = _VERSION.fullmatch(version) if isinstance(version, str) else None
@@ -363,8 +359,8 @@ def _fetch(version: str, folder: Path, wait: float) -> Path:
 
 # --- installing ---------------------------------------------------------------------------------
 
-def _run(args: list[str], wait: float, folder: Path, lock: int | None = None) -> tuple[int | None, str, str]:
-    """(exit code, output, errors); the code is None when it didn't start or took too long.
+def _run(args: list[str], wait: float, folder: Path, lock: int | None = None) -> tuple[int | None, str]:
+    """(exit code, output); the code is None when it didn't start or took too long.
 
     It runs in its own session, so Ctrl-C in the terminal can't stop it half-way, and keeps the
     lock while it lives. PYTHON* variables and the user's folder can't bring in other modules.
@@ -379,13 +375,13 @@ def _run(args: list[str], wait: float, folder: Path, lock: int | None = None) ->
         p = subprocess.Popen([sys.executable, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, cwd=folder,
                              stderr=subprocess.PIPE, encoding="utf-8", errors="replace", env=env, **own)
     except OSError:
-        return None, "", "it can't be run"
+        return None, ""
     try:
-        out, err = p.communicate(timeout=wait)
-        return p.returncode, out, err
+        out, _ = p.communicate(timeout=wait)
+        return p.returncode, out
     except subprocess.TimeoutExpired:
         _stop(p)
-        return None, "", "it took too long"
+        return None, ""
     except BaseException:
         _stop(p)
         raise
@@ -418,7 +414,7 @@ def _lock():
                 import msvcrt
                 msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         except OSError:
-            raise _Busy("another claude_usage is updating") from None
+            raise UpdateError("another claude_usage is updating") from None
         yield fd
     finally:
         os.close(fd)
@@ -444,25 +440,25 @@ def _signals_wait():
             signal.raise_signal(got[0])
 
 
-def _starts(version: str, folder: Path) -> bool:
-    """The start test: the installed program runs and says that it is this version."""
-    code, out, _ = _run(["-I", "-m", "claude_usage", "--version"], TEST_WAIT_S, folder)
-    return code == 0 and out.strip() == version
+def _installed(folder: Path) -> str | None:
+    """The start test: run the installed program and return the version it says it is."""
+    code, out = _run(["-I", "-m", "claude_usage", "--version"], TEST_WAIT_S, folder)
+    return out.strip() if code == 0 else None
 
 
 def _pip(wheel: Path, folder: Path, lock: int, *options: str) -> bool:
-    code, _, _ = _run(["-m", "pip", "install", "--no-input", "--disable-pip-version-check", "--no-cache-dir",
+    code, _ = _run(["-m", "pip", "install", "--no-input", "--disable-pip-version-check", "--no-cache-dir",
                        *options, str(wheel)], PIP_WAIT_S, folder, lock)
     return code == 0
 
 
 def _replace(new: Path, version: str, old: Path, folder: Path, lock: int) -> None:
     """Install the new wheel; when it doesn't install or start, put the old one back and raise UpdateError."""
-    installed = _pip(new, folder, lock)
-    if installed and _starts(version, folder):
+    done = _pip(new, folder, lock)
+    if done and _installed(folder) == version:
         return
-    problem = f"{version} didn't start" if installed else f"{version} couldn't be installed"
-    if _pip(old, folder, lock, "--force-reinstall", "--no-deps") and _starts(__version__, folder):
+    problem = f"{version} didn't start" if done else f"{version} couldn't be installed"
+    if _pip(old, folder, lock, "--force-reinstall", "--no-deps") and _installed(folder) == __version__:
         raise UpdateError(f"{problem}, {__version__} was put back", lasting=True)
     repair = f"{shlex.quote(sys.executable)} -m pip install --force-reinstall --no-deps {_wheel_url(__version__)}"
     raise UpdateError(f"{problem}, and putting {__version__} back failed. To repair it: {repair}", lasting=True)
@@ -478,9 +474,10 @@ def _install(info: UpdateInfo, now: float, wait: float) -> str:
         try:
             with tempfile.TemporaryDirectory(prefix="claude_usage-", ignore_cleanup_errors=True) as temp:
                 folder = Path(temp)
-                if _starts(version, folder):    # another program installed it after this one started
+                found = _installed(folder)
+                if found == version:    # another program installed it after this one started
                     return version
-                if not _starts(__version__, folder):
+                if found != __version__:
                     raise UpdateError(f"the installed copy doesn't start as {__version__}, so nothing was changed")
                 try:
                     old = _fetch(__version__, folder, wait)
