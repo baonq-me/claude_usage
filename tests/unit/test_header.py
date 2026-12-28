@@ -75,7 +75,7 @@ def test_plan_meter_left_out_without_profile():
 
 @pytest.mark.parametrize("extra, value", [
     (None, None),
-    ({"enabled": False, "used": None, "limit": None, "pct": None, "currency": "USD"}, "off"),
+    ({"enabled": False, "used": None, "limit": None, "pct": None, "currency": "USD"}, None),
     ({"enabled": True, "used": None, "limit": None, "pct": None, "currency": "USD"}, "on"),
     ({"enabled": True, "used": 3.5, "limit": None, "pct": None, "currency": "USD"}, "$3.50"),
     ({"enabled": True, "used": 1200, "limit": 5000, "pct": 24.0, "currency": "JPY"}, "¥1,200 of ¥5,000 (24%)"),

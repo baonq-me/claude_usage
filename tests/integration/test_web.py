@@ -6,7 +6,8 @@ while the logs are read. Only this computer: bound to 127.0.0.1, foreign, missin
 path or message text in any reply. Failed updates keep the last numbers. A plan without a
 5-hour limit. Imports: another machine's export is added once, kept in the data folder, filtered
 and downloaded; only the page itself can send one (Origin, Host, code), size and form checks.
-`serve` as a subprocess: sign-in, address, page, Ctrl-C, busy port.
+`serve` as a subprocess: sign-in, address, page, Ctrl-C, the next free
+port when one is taken, unusable port.
 """
 import csv
 import datetime as dt
@@ -519,13 +520,46 @@ def test_browser_opens_without_holding_up_the_server(monkeypatch):
     assert cli.main(["serve", "--port", "0"]) == 0 and pages == [200]
 
 
-def test_busy_port_fails_before_the_sign_in(tmp_path):
+def test_unusable_port_fails_before_the_sign_in(tmp_path):
+    r = subprocess.run([sys.executable, "-m", "claude_usage", "serve", "--port", "99999"], cwd=tmp_path,
+                       env={**os.environ, "PYTHONPATH": str(REPO)}, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+    assert r.returncode == 1 and "can't use port" in r.stderr and "--port" in r.stderr and "authorize" not in r.stdout
+
+
+def test_serve_says_when_it_picked_another_port(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "login", lambda: None)
+    monkeypatch.setattr(cli.web, "serve", lambda server: None)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         s.listen()
-        r = subprocess.run([sys.executable, "-m", "claude_usage", "serve", "--port", str(s.getsockname()[1])], cwd=tmp_path,
-                           env={**os.environ, "PYTHONPATH": str(REPO)}, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
-    assert r.returncode == 1 and "can't use port" in r.stderr and "--port" in r.stderr and "authorize" not in r.stdout
+        taken = s.getsockname()[1]
+        assert cli.main(["serve", "--no-browser", "--port", str(taken)]) == 0
+    out = capsys.readouterr().out
+    assert f"Port {taken} is in use" in out and "Dashboard: http://127.0.0.1:" in out and f":{taken} " not in out
+
+
+@pytest.mark.parametrize("busy, got", [(0, 8765), (2, 8767), (21, 0), (99, 0)])
+def test_next_free_port(monkeypatch, busy, got):
+    def server(port, board):
+        if port and port < 8765 + busy:
+            raise OSError(web.errno.EADDRINUSE, "in use")
+        return port
+    monkeypatch.setattr(web, "Server", server)
+    assert web.open_server(8765, None) == got
+
+
+def test_next_free_port_stops_at_the_last_one_and_at_other_errors(monkeypatch):
+    tried = []
+
+    def server(port, board):
+        tried.append(port)
+        if port:
+            raise OSError(web.errno.EADDRINUSE if port != 80 else web.errno.EACCES, "no")
+        return port
+    monkeypatch.setattr(web, "Server", server)
+    assert web.open_server(65534, None) == 0 and tried == [65534, 65535, 0]
+    with pytest.raises(OSError):
+        web.open_server(80, None)
 
 
 def test_lazy_dashboard_reads_nothing_until_a_page_is_asked_for(tmp_path):

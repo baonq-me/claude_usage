@@ -178,7 +178,7 @@ def test_web_setting(monkeypatch, env, on):
 
 def test_no_server_without_a_terminal(monkeypatch):
     monkeypatch.setattr(cli, "login", lambda: None)
-    monkeypatch.setattr(cli.web, "Server", lambda *a: pytest.fail("no dashboard without a terminal"))
+    monkeypatch.setattr(cli.web, "open_server", lambda *a: pytest.fail("no dashboard without a terminal"))
     monkeypatch.setattr(cli.sys, "stdin", mock.Mock(isatty=lambda: False))
     run = mock.Mock(return_value=0)
     monkeypatch.setattr(cli.console, "run", run)
@@ -200,8 +200,8 @@ def test_bad_machine_name_matters_only_with_the_dashboard(monkeypatch, capsys):
 def test_failed_sign_in_frees_the_port(monkeypatch, capsys):
     def fail():
         raise oauth.AuthError("nope")
-    servers, real = [], cli.web.Server
-    monkeypatch.setattr(cli.web, "Server", lambda *a: servers.append(real(*a)) or servers[0])
+    servers, real = [], cli.web.open_server
+    monkeypatch.setattr(cli.web, "open_server", lambda *a: servers.append(real(*a)) or servers[0])
     monkeypatch.setattr(cli.sys, "stdin", mock.Mock(isatty=lambda: True))
     monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True, raising=False)
     monkeypatch.setattr(cli, "login", fail)

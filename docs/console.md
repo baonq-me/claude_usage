@@ -8,7 +8,8 @@
 - One sign-in and one usage request per update serve both, so they show the same numbers and alerts.
 - Quitting the console stops the dashboard.
 - With `pace`, the local logs are read only once you open the page. The data folder is always left alone until then. The first page takes a few seconds to fill in.
-- If the port is taken, the console works without the dashboard and shows `Web: off · port 8765 is in use`. Pick another with `--port`.
+- If the port is taken, the next free one is used (8766, 8767, …). The header shows the real address. Two consoles can run at the same time, each with its own dashboard.
+- If the port can't be used at all, the console works without the dashboard and shows `Web: off` and why.
 - `--no-web` or `CLAUDE_USAGE_WEB=0` runs the console alone. `serve` runs the dashboard alone.
 
 ## Layouts
@@ -43,7 +44,7 @@ F1Help  F2LayoutF5UpdateF9Clear F10Quit
 | `Account:` | Display name (or full name) and email, masked as `a•••@example.com` unless `--show-email`. `…` while loading, `unavailable` if the profile can't be read |
 | `Plan:` | Plan (e.g. `Max 20x`, or Max/Pro/Team/Enterprise from the organization type) · organization name |
 | `Alert:` | Only when a limit is likely to be reached early, see [below](#early-limit-alerts) |
-| `Extra usage:` | Overage spend this billing period, e.g. `$12.40 of $50.00 (25%)`, or `off`. Shown only when the server reports it |
+| `Extra usage:` | Overage spend this billing period, e.g. `$12.40 of $50.00 (25%)`. Shown only when extra usage is turned on |
 | `Sign-in:` | Time left until you must sign in again (red under 3 days) · when the access token is next refreshed |
 | `Updates:` | Successful and failed updates so far · `next …`, or `updating…`, `retry …: reason`, `rate limited, next …` |
 | `Web:` | The dashboard's address, or `off` and why. Left out with `--no-web` |
