@@ -118,3 +118,9 @@ def test_update_info_and_version():
     from claude_usage.shapes import UpdateInfo
     assert UpdateInfo(claude_usage.__version__).newer is False
     assert claude_usage.__version__.count(".") == 2
+
+
+def test_version_option_prints_only_the_version(capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--version"])
+    assert e.value.code == 0 and capsys.readouterr().out == claude_usage.__version__ + "\n"

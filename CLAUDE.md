@@ -38,7 +38,7 @@
 - The endpoints are unofficial. Keep hosts and scopes overridable through environment variables, not hard-coded at call sites.
 - `docs/anthropic-apis.md` records every Anthropic endpoint the repo calls. Update it in the same change whenever a call is added, removed or changed, including its "checked live" table.
 - Commit messages must not mention Claude.
-- Every folder has a `README.md`. Documentation goes in `docs/` as Markdown. Keep `README.md` short: what this is, why it exists, how to use it.
+- Every folder has a `README.md`, except `.github`: GitHub would show it instead of the main one. Documentation goes in `docs/` as Markdown. Keep `README.md` short: what this is, why it exists, how to use it.
 - Changelog: one file per day in `changelog/YYYY-MM-DD.md`. Add each change under that day's Added/Changed/Fixed sections.
 - Commit as `baonq-me <quocbao747@gmail.com>`. Message format: `module: what changed`.
 - Work on a branch for every change, never directly on `main`:

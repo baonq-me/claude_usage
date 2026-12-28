@@ -18,7 +18,7 @@ from pathlib import Path
 
 import requests
 
-from . import alerts, config, console, imports, oauth, profile, settings, shapes, usage, views, web
+from . import __version__, alerts, config, console, imports, oauth, profile, settings, shapes, usage, views, web
 
 MAX_CODE_ATTEMPTS = 3
 
@@ -116,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("command", nargs="?", choices=["serve", "export"],
                    help="(none): live console, with the web dashboard beside it. serve: only the dashboard, opened in a browser. "
                         "export: write this computer's token counts to a file for another machine's dashboard (no sign-in)")
+    p.add_argument("--version", action="version", version=__version__, help="print the version and exit")
     p.add_argument("--once", action="store_true", help="print usage once and exit instead of the live console")
     p.add_argument("--raw", action="store_true", help="with --once: print the full JSON response")
     p.add_argument("--interval", type=int,
