@@ -5,7 +5,10 @@ balanced in every state (waiting, failed, reading logs, no logs, no use, one to 
 12 weeks). Filters, week links and CSV links work without JavaScript and keep the other filters,
 URL-encoded. Every value is escaped, including text that contains the nonce placeholder; there are
 no style attributes, inline handlers or external URLs. Families keep their colour under filters,
-colour is never the only sign of a state, and labels beside the chart never touch.
+colour is never the only sign of a state, and labels beside the chart never touch. The Machines
+card lists every machine with its share and how old its data is, and warns when that is over 7 days.
+The import form needs a token, carries it once with the current filters, and shows with its results
+even without a report.
 """
 import datetime as dt
 import re
@@ -15,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from claude_usage import shapes, web_page
-from claude_usage.shapes import Estimate, PageData, Report, Week
+from claude_usage.shapes import LOCAL, Estimate, ImportResult, Machine, PageData, Report, Week
 
 
 def at(*parts) -> float:
@@ -60,6 +63,12 @@ def report(n=8, by_model=None, **kw):
                 projects=[("web-shop", 5_200_000), ("api-server", 3_600_000)], heat=heat,
                 all_models=list(by), all_projects=["web-shop", "api-server"])
     return Report(**{**base, **kw})
+
+
+MACHINES = [Machine(LOCAL, 30_100_000, NOW), Machine("laptop", 9_800_000, at(2026, 12, 28, 9, 0)),
+            Machine("build-server", 3_200_000, at(2026, 12, 14, 18, 30))]
+IMPORTS = [ImportResult("laptop", 2914, 2610, 304), ImportResult("build-server", 1, 1, 0, 3),
+           ImportResult("notes.csv", error="no reply_id column, export it again")]
 
 
 def data(**kw):
@@ -111,11 +120,18 @@ STATES = {
     "no use": data(report=NO_USE), "no weeks": data(report=Report([], 0, [], [], [])),
     "no windows": data(summary={}), "4 weeks": data(report=report(4)), "12 weeks": data(report=report(12)),
     "one model": data(report=report(by_model={"Haiku": 5})), "six models": data(report=report(by_model=SIX)),
+    "machines": data(report=report(machines=MACHINES, machine="laptop"), imports=IMPORTS, import_token="t0k"),
+    "only this computer": data(report=report(machines=MACHINES[:1]), import_token="t0k"),
+    "many machines": data(report=report(machines=[Machine(f"m{i}", 0, None) for i in range(12)])),
+    "reading, import": data(report=None, imports=IMPORTS, import_token="t0k"),
+    "no logs, import": data(report=None, report_error="no Claude Code logs found", import_token="t0k"),
     "hostile": data(plan=HOSTILE, error=HOSTILE, report_error=HOSTILE, alerts=[(HOSTILE, NOW + 60)],
                     summary={HOSTILE: window(HOSTILE, 5.0)},
-                    estimates={"pace": {HOSTILE: Estimate("pace", reason=HOSTILE)}},
+                    estimates={"pace": {HOSTILE: Estimate("pace", reason=HOSTILE)}}, import_token=HOSTILE,
+                    imports=[ImportResult(HOSTILE, 1), ImportResult(HOSTILE, error=HOSTILE)],
                     report=report(by_model={HOSTILE: 9}, model=HOSTILE, project=HOSTILE,
-                                  projects=[(HOSTILE, 9)], all_models=[HOSTILE], all_projects=[HOSTILE])),
+                                  projects=[(HOSTILE, 9)], all_models=[HOSTILE], all_projects=[HOSTILE],
+                                  machine=HOSTILE, machines=[Machine(HOSTILE, 5, NOW)])),
 }
 
 
@@ -154,6 +170,11 @@ def test_script_reloads_only_without_a_focused_control():
     raw = web_page.render(data(), refresh_s=45)
     script = raw.split("<script")[1]
     assert "45000" in script and "activeElement" in script and "SELECT" in script and "location.reload()" in script
+
+
+def test_script_never_drops_a_chosen_file():
+    script = web_page.render(data()).split("<script")[1]
+    assert script.index("files.length)return") < script.index("location.reload()")
 
 
 def test_svgs_have_a_name_or_are_hidden():
@@ -378,3 +399,99 @@ def test_clock_names_the_day_unless_it_is_obvious():
         assert web_page._clock(now + hours * 3600, now) == text
     late = dt.datetime(2026, 12, 28, 22, 16).timestamp()
     assert web_page._clock(late + 2 * 3600, late) == "00:16"
+
+
+# --- machines and import ----------------------------------------------------------------------------------------
+
+def test_machine_filter_only_with_a_choice():
+    def names(**kw):
+        return [a["name"] for a in page(data(report=report(**kw))).all("select")]
+    assert names(machines=MACHINES[:1]) == names() == ["model", "project"]
+    assert names(machines=MACHINES) == names(machine="gone") == ["model", "project", "machine"]
+
+
+def test_every_link_keeps_the_machine():
+    machine = "a&b=c d/é#?"
+    keep = {"model": ["Opus"], "machine": [machine]}
+    p = page(data(report=report(model="Opus", machine=machine)), weeks=12)
+    links = [urlsplit(a["href"]) for a in p.all("a")]
+    weeks = [parse_qs(u.query) for u in links if u.path == "/"]
+    assert weeks == [{"weeks": [str(n)], **keep} for n in (4, 8, 12)] + [{"weeks": ["12"], "machine": [machine]}]
+    csv = [parse_qs(u.query) for u in links if u.path != "/"]
+    assert csv == [{"weeks": ["12"], **keep}] * 3
+
+
+def test_machines_card():
+    p = page(data(report=report(machines=MACHINES, machine="laptop")))
+    for part in ("this computer 30.1M · 70% live", "laptop ✓ shown 9.8M · 23% to 28 Dec 09:00",
+                 "build-server 3.2M · 7% to 14 Dec 18:30 ! 14 days old"):
+        assert part in p.text
+    assert [a.get("aria-current") for a in p.all("li")] == [None, "true", None]
+    assert p.text.count("days old") == 1 and "export" not in p.text
+
+
+@pytest.mark.parametrize("last, text, stale", [
+    (NOW - 7 * 86400, "to 21 Dec 22:16", False), (NOW - 7 * 86400 - 60, "to 21 Dec 22:15 ! 7 days old", True),
+    (NOW + 3600, "to 28 Dec 23:16", False), (at(2025, 12, 28, 9, 0), "to 28 Dec 2025 09:00 ! 365 days old", True),
+    (None, "no replies", False),
+])
+def test_freshness(last, text, stale):
+    p = page(data(report=report(machines=[Machine("laptop", 0, last)])))
+    assert f"laptop 0 · 0% {text}" in p.text and ("days old" in p.text) == stale
+
+
+def test_an_idle_computer_is_still_live():
+    p = page(data(report=report(machines=[Machine(LOCAL, 5, NOW - 30 * 86400), MACHINES[1]])))
+    assert "this computer 5 · 0% live" in p.text and "days old" not in p.text
+
+
+def test_machines_beyond_the_top_are_summed_but_the_filtered_one_stays():
+    machines = [Machine(f"m{i}", 1000, NOW - (0 if i < 9 else 30 * 86400)) for i in range(11)]
+    text = page(data(report=report(machines=machines))).text
+    assert "m7 1.0k" in text and "m8 1.0k" not in text and "3 more: 3.0k · ! 2 over 7 days old" in text
+    text = page(data(report=report(machines=machines, machine="m10"))).text
+    assert "m6 1.0k" in text and "m7 1.0k" not in text and "m10 ✓ shown 1.0k" in text and "3 more: 3.0k" in text
+
+
+def test_only_this_computer_says_how_to_add_another():
+    p = page(STATES["only this computer"])
+    assert "python -m claude_usage export" in p.text and "import the file here" in p.text and not p.all("li")
+
+
+def test_import_form():
+    d = data(report=report(model="Opus", machine="laptop"), import_token="t0k")
+    p = page(d, weeks=4)
+    form, = [a for a in p.all("form") if a["action"] == "/import"]
+    assert (form["method"], form["enctype"]) == ("post", "multipart/form-data")
+    fields = p.all("input")[1:]  # the first belongs to the filters
+    assert [(a["name"], a.get("value")) for a in fields] == [
+        ("token", "t0k"), ("weeks", "4"), ("model", "Opus"), ("project", ""), ("machine", "laptop"), ("file", None)]
+    assert fields[-1]["type"] == "file" and fields[-1]["accept"] == ".csv,text/csv"
+    assert "multiple" in fields[-1] and "required" in fields[-1]
+    assert "50 MB" in p.text and web_page.render(d).count("t0k") == 1
+
+
+def test_no_import_form_without_a_token():
+    for d in (data(imports=IMPORTS), data(report=None, imports=IMPORTS)):
+        p = page(d)
+        assert not p.all("input", None)[1:] and "/import" not in [a["action"] for a in p.all("form")]
+        assert "2,610 new" in p.text  # the results still show
+
+
+def test_import_results():
+    p = page(data(imports=IMPORTS))
+    assert "laptop : 2,914 rows · 2,610 new · 304 already counted ✓" in p.text
+    assert "build-server : 1 row · 1 new · 0 already counted · 3 unreadable" in p.text
+    assert "notes.csv not imported: no reply_id column, export it again" in p.text and len(p.all("li", "err")) == 1
+    assert [t for t, a in p.tags if a.get("role") == "status"] == ["div"]
+
+
+@pytest.mark.parametrize("name", ["reading, import", "no logs, import"])
+def test_import_works_without_a_report(name):
+    p = page(STATES[name])
+    assert [a["name"] for a in p.all("input")] == ["token", "weeks", "model", "project", "machine", "file"]
+    assert "Machines" in p.text and ("2,610 new" in p.text) == (name == "reading, import")
+
+
+def test_no_machines_card_when_there_is_nothing_to_say():
+    assert "Machines" not in page(data(report=None)).text

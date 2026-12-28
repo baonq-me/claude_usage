@@ -1,7 +1,7 @@
 """The dashboard page: turns shapes.PageData into one complete HTML document.
 
 Pure: no I/O, no network, nothing external in the page. It works with JavaScript off; the only
-script reloads the page. The server sends a strict Content-Security-Policy, so there are no
+script reloads the page, never while a control is in use or a file is chosen. The server sends a strict Content-Security-Policy, so there are no
 style attributes or inline handlers: bars are SVG, colours are classes, and the <style> and
 <script> elements carry NONCE, which the server replaces.
 """
@@ -22,6 +22,9 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 CSV_FILES = ("weekly.csv", "daily.csv", "replies.csv")
 WARN_PCT, CRIT_PCT = 70, 90
 TOP_PROJECTS = 6
+TOP_MACHINES = 8
+STALE_DAYS = 7  # an import older than this gets a warning
+FILTERS = ("model", "project", "machine")  # query parameters and Report fields
 
 CSS = """
 :root{color-scheme:light;
@@ -44,7 +47,7 @@ html,body{margin:0}
 body{background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 .wrap{max-width:1200px;margin:0 auto;padding:20px 24px 28px;overflow-wrap:anywhere}
 .num{font-variant-numeric:tabular-nums}
-a:focus-visible,select:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
+a:focus-visible,select:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
 header{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;padding:4px 0 16px}
 .brand{display:flex;align-items:center;gap:10px}
 .brand h1{font-size:20px;line-height:1.2;margin:0;font-weight:650;letter-spacing:-.01em}
@@ -142,6 +145,27 @@ svg.heat{display:block;width:100%;max-width:420px;height:auto}
 .hb-top{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:5px}
 .hb-name{min-width:0;unicode-bidi:isolate}.hb-val{color:var(--ink-2);white-space:nowrap}
 svg.hb-bar{display:block;width:100%;height:8px}
+.mach,.res{list-style:none;margin:0;padding:0}
+.mach li{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr) 104px 236px;gap:4px 16px;align-items:center;
+ font-size:13px;padding:7px 10px;margin:0 -10px;border-radius:8px}
+.mach li.on{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--accent-ink)}
+.mach li.on .mc-name{font-weight:600}
+.mc-name{min-width:0;unicode-bidi:isolate}
+.mc-val{text-align:right;color:var(--ink-2);white-space:nowrap}.mc-val b{color:var(--ink);font-weight:600}
+.mc-age{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;color:var(--ink-2);font-size:12.5px}
+.import{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:14px 0 0;padding-top:14px;border-top:1px solid var(--grid)}
+.import label{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:13px;font-weight:600;min-width:0;max-width:100%}
+.import input{font:inherit;font-weight:400;color:var(--ink-2);min-width:0;max-width:100%}
+.import input::file-selector-button{font:inherit;font-size:12.5px;font-weight:500;color:var(--ink);background:var(--surface-2);
+ border:1px solid var(--border);border-radius:7px;padding:5px 10px;margin-right:10px;cursor:pointer}
+.import .hint{flex-basis:100%}
+.card p.hint{margin:0}
+.res{margin-top:12px;font-size:13px}
+.res li{display:flex;align-items:flex-start;gap:8px;margin-top:6px}
+.res li>span{min-width:0}
+.res b{flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;font-size:9.5px;line-height:1;margin-top:1px;background:var(--good);color:#fff}
+.res .err b{background:var(--crit)}
+.res bdi{font-weight:600}
 .note{font-size:12px;color:var(--ink-2);margin:14px 0 0}
 .note b{color:var(--ink);font-weight:600}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
@@ -152,15 +176,21 @@ svg.hb-bar{display:block;width:100%;height:8px}
 footer{display:flex;justify-content:space-between;gap:8px 24px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);padding:18px 2px 0}
 @media (max-width:1100px){.row3{grid-template-columns:repeat(2,minmax(0,1fr))}.row3 .wide{grid-column:1/-1}}
 @media (max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.range{margin-left:0;width:100%}}
+@media (max-width:760px){.mach li{grid-template-columns:minmax(0,1fr) auto}.mach .hb-bar,.mc-age{grid-column:1/-1}
+ .mach .hb-bar{order:1}.mc-age{order:2}}
 @media (max-width:640px){.row3{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:480px){.wrap{padding:14px 12px 20px}.card{padding:14px}.m-val{font-size:30px}.k-v{font-size:22px}
  .alert{padding:10px 12px}.kpis,.meters,.row3{gap:12px}.seg a{padding:6px 10px}}
 @media (forced-colors:active){svg{forced-color-adjust:none}svg text{fill:CanvasText;stroke:none}}
 """
 
+# No reload while a control has the focus or a file is chosen. Safari does not focus a file input on a
+# click, so that is done here, or the page could reload behind the open file dialog.
 SCRIPT = """
+document.addEventListener("click",function(e){if(e.target.type==="file")e.target.focus();});
 setInterval(function(){
- var a=document.activeElement;
+ var a=document.activeElement,f=document.querySelectorAll("input[type=file]");
+ for(var i=0;i<f.length;i++)if(f[i].files.length)return;
  if(!a||!/^(SELECT|INPUT|BUTTON|TEXTAREA)$/.test(a.tagName))location.reload();
 },%d);
 """
@@ -253,9 +283,14 @@ def _bar(css: str, colour: str, pct: float, radius: int) -> str:
             f'<rect class="{colour}" width="{width:.1f}%" height="100%" rx="{radius}"/></svg>')
 
 
-def _query(weeks: int, model: str | None, project: str | None) -> str:
-    """The filters as an escaped query string for an href; inactive ones are left out."""
-    params = [("weeks", weeks)] + [(k, v) for k, v in (("model", model), ("project", project)) if v]
+def _active(report: shapes.Report | None) -> dict[str, str]:
+    """The filters in use: parameter name -> value."""
+    return {k: getattr(report, k) for k in FILTERS if getattr(report, k, None)}
+
+
+def _query(weeks: int, active: dict[str, str]) -> str:
+    """The filters as an escaped query string for an href."""
+    params = [("weeks", weeks), *active.items()]
     return esc(urlencode(params, errors="replace"))
 
 
@@ -408,17 +443,20 @@ def _select(name: str, label: str, choices: list[str], active: str | None) -> st
 
 
 def _filters(report: shapes.Report | None, weeks: int) -> str:
-    model, project = (report.model, report.project) if report else (None, None)
+    active = _active(report)
     links = "".join(
-        f'<a href="/?{_query(n, model, project)}"'
+        f'<a href="/?{_query(n, active)}"'
         + (f' class="on" aria-current="true">✓ {n} weeks</a>' if n == weeks else f">{n} weeks</a>")
         for n in WEEK_CHOICES)
     out = f'<div class="seg" role="group" aria-label="Weeks shown">{links}</div>'
     if report:
-        clear = f'<a class="btn" href="/?{_query(weeks, None, None)}">Clear</a>' if model or project else ""
+        kept = {k: v for k, v in active.items() if k == "machine"}  # Clear resets the other filters
+        clear = f'<a class="btn" href="/?{_query(weeks, kept)}">Clear</a>' if active != kept else ""
+        machines = (_select("machine", "Machine", [m.name for m in report.machines], report.machine)
+                    if len(report.machines) > 1 or report.machine else "")
         out += (f'<form method="get" action="/"><input type="hidden" name="weeks" value="{weeks}">'
-                f'{_select("model", "Model", report.all_models, model)}'
-                f'{_select("project", "Project", report.all_projects, project)}'
+                f'{_select("model", "Model", report.all_models, report.model)}'
+                f'{_select("project", "Project", report.all_projects, report.project)}{machines}'
                 f'<button class="btn" type="submit">Apply</button>{clear}</form>')
         if report.weeks:
             first, last = report.weeks[0].start, report.weeks[-1].end
@@ -445,6 +483,94 @@ def _kpis(report: shapes.Report) -> str:
     return '<section class="kpis" aria-label="Totals for the range">' + "".join(
         f'<div class="card"><div class="k-l">{label}</div><div class="k-v">{value}</div><div class="k-d">{note}</div></div>'
         for label, value, note in tiles) + "</section>"
+
+
+def _freshness(m: shapes.Machine, now: float) -> str:
+    """How current a machine's data is: live, or the time of its newest reply."""
+    if m.live:
+        return '<i class="dot ok" aria-hidden="true"></i>live'
+    if m.last is None:
+        return "no replies"
+    t = dt.datetime.fromtimestamp(m.last)
+    text = f'<span class="num">to {_day(t, t.year != dt.date.fromtimestamp(now).year)} {t:%H:%M}</span>'
+    if not _stale(m, now):
+        return text
+    days = int((now - m.last) // shapes.DAY)
+    return f'{text}<span class="chip warn"><b aria-hidden="true">!</b>{days} days old</span>'
+
+
+def _stale(m: shapes.Machine, now: float) -> bool:
+    return not m.live and m.last is not None and now - m.last > STALE_DAYS * shapes.DAY
+
+
+def _machine_rows(report: shapes.Report, now: float) -> str:
+    machines = report.machines
+    total = sum(m.output for m in machines)
+    shown = machines[:TOP_MACHINES]
+    picked = [m for m in machines[TOP_MACHINES:] if m.name == report.machine]
+    if picked:  # the filtered machine always has a row
+        shown = shown[:-1] + picked[:1]
+    rows = []
+    for m in shown:
+        share = _pct(m.output, total)
+        start, tag = (('<li class="on" aria-current="true">', '<span class="tag">✓ shown</span>')
+                      if m.name == report.machine else ("<li>", ""))
+        rows.append(f'{start}<span class="mc-name">{esc(m.name or "(no name)")}{tag}</span>'
+                    f'{_bar("hb-bar", "c-proj", share, 4)}'
+                    f'<span class="mc-val num"><b>{fmt(m.output)}</b> · {share:.0f}%</span>'
+                    f'<span class="mc-age">{_freshness(m, now)}</span></li>')
+    rest = [m for m in machines if m not in shown]
+    more = ""
+    if rest:
+        old = sum(_stale(m, now) for m in rest)
+        warn = f" · ! {old} over {STALE_DAYS} days old" if old else ""
+        more = f'<p class="note">{len(rest)} more: <b class="num">{fmt(sum(m.output for m in rest))}</b>{warn}</p>'
+    return f'<ul class="mach">{"".join(rows)}</ul>{more}'
+
+
+def _import_form(data: shapes.PageData, weeks: int) -> str:
+    if not data.import_token:
+        return ""
+    active = _active(data.report)
+    fields = [("token", data.import_token), ("weeks", weeks), *((k, active.get(k, "")) for k in FILTERS)]
+    hidden = "".join(f'<input type="hidden" name="{k}" value="{esc(v)}">' for k, v in fields)
+    # autocomplete off: Firefox would put an old token back after a reload
+    return (f'<form class="import" method="post" action="/import" enctype="multipart/form-data" autocomplete="off">{hidden}'
+            f'<label>Import files <input type="file" name="file" multiple accept=".csv,text/csv" required></label>'
+            f'<button class="btn" type="submit">Import</button>'
+            f'<span class="hint">Only <code>replies.csv</code> or an <code>export</code> file, up to 50 MB, '
+            f'from machines with the same Claude account.</span></form>')
+
+
+def _import_results(imports: list[shapes.ImportResult]) -> str:
+    rows = []
+    for r in imports:
+        if r.error:
+            rows.append(f'<li class="err"><b aria-hidden="true">×</b>'
+                        f'<span><bdi>{esc(r.name)}</bdi> not imported: {esc(r.error)}</span></li>')
+            continue
+        bad = f" · {r.unreadable:,} unreadable" if r.unreadable else ""
+        rows.append(f'<li><b aria-hidden="true">✓</b><span class="num"><bdi>{esc(r.name)}</bdi>: {r.rows:,} '
+                    f'{"row" if r.rows == 1 else "rows"} · {r.new:,} new · {r.known:,} already counted{bad}</span></li>')
+    return f'<div role="status"><ul class="res">{"".join(rows)}</ul></div>' if rows else ""
+
+
+def _machines(data: shapes.PageData, weeks: int) -> str:
+    """The Machines card: who is in the report, how fresh each one is, and the import form."""
+    report = data.report
+    form = _import_form(data, weeks) + _import_results(data.imports)
+    if report is None and not form:
+        return ""
+    machines = report.machines if report else []
+    if len(machines) > 1 or any(not m.live for m in machines):
+        hint = f'<span class="hint">output tokens, {len(report.weeks)} weeks</span>'
+        body = _machine_rows(report, data.now)
+    else:
+        hint = ""
+        body = ('<p class="hint">To add another machine, run <code>python -m claude_usage export</code> there, '
+                'then import the file here.</p>')
+    return (f'<section class="card block" aria-labelledby="mach-h"><div class="card-h"><h2 id="mach-h">Machines</h2>'
+            f'{hint}</div>{body}{form}</section>')
 
 
 def _axis(top: float) -> list[float]:
@@ -581,7 +707,7 @@ def _projects(report: shapes.Report) -> str:
 
 
 def _table(report: shapes.Report, weeks: int) -> str:
-    query = _query(weeks, report.model, report.project)
+    query = _query(weeks, _active(report))
     links = "".join(f'<a class="btn" href="/{name}?{query}" download><span aria-hidden="true">↓</span>{name}</a>'
                     for name in CSV_FILES)
     rows = []
@@ -604,9 +730,9 @@ def _report(data: shapes.PageData, weeks: int) -> str:
     report = data.report
     out = _error("No report from the Claude Code logs", data.report_error) if data.report_error else ""
     if report is None:
-        wait = "" if data.report_error else '<div class="card"><p class="empty">Reading Claude Code logs…</p></div>'
-        return _filters(None, weeks) + out + wait
-    return (_filters(report, weeks) + out + _kpis(report) + _weekly_chart(report)
+        wait = "" if data.report_error else '<div class="card block"><p class="empty">Reading Claude Code logs…</p></div>'
+        return _filters(None, weeks) + out + wait + _machines(data, weeks)
+    return (_filters(report, weeks) + out + _kpis(report) + _machines(data, weeks) + _weekly_chart(report)
             + f'<section class="row3" aria-label="Activity, models and projects">'
               f'{_heatmap(report)}{_models(report)}{_projects(report)}</section>'
             + _table(report, weeks))
