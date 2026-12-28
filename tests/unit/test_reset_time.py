@@ -2,7 +2,7 @@
 
 Checks: The 5-hour window with no reset time shows "idle" (it starts with the next message)
 instead of "?", other windows show "–", and only an unreadable value shows "?". This holds in
-every layout, in `--once` and in the no-terminal line ("not started" instead of "None").
+the console, in `--once` and in the no-terminal line ("not started" instead of "None").
 `usage._iso` accepts ISO text, Unix seconds or milliseconds as numbers or digit strings,
 ignores blanks, and never raises on out-of-range values.
 """
@@ -72,23 +72,15 @@ def test_htop_meter_shows_idle_not_question_mark():
     assert line.endswith("0.0% idle]") and "?" not in line
 
 
-def test_no_five_hour_row_in_any_layout_when_the_plan_has_none():
+def test_no_five_hour_row_when_the_plan_has_none():
     s = views.State(summary=usage.summarize({"five_hour": None, "seven_day": {"utilization": 5}}), next_at=NOW + 300, now=NOW)
-    for layout in views.LAYOUTS:
-        text = "\n".join(views.render(layout, s, views.History(), tui.Panel(), 100, 20, PLAIN))
-        assert "5-hour" not in text and "5h " not in text and "idle" not in text
+    text = "\n".join(views.render(s, views.History(), tui.Panel(), 100, 20, PLAIN))
+    assert "5-hour" not in text and "5h " not in text and "idle" not in text
 
 
-def test_compact_and_line_show_idle():
-    compact = views.render_compact(idle_state(), 80, 24, PLAIN)[0]
-    assert "│   idle" in compact and "?" not in compact
-    assert views.render_line(idle_state(), 80, 1, PLAIN)[0].startswith("5h 0% idle │")
-
-
-def test_every_layout_free_of_question_marks_when_idle():
-    for layout in views.LAYOUTS:
-        text = "\n".join(views.render(layout, idle_state(), views.History(), tui.Panel(), 100, 20, PLAIN))
-        assert "?" not in text.replace("F1Help", "")
+def test_screen_free_of_question_marks_when_idle():
+    text = "\n".join(views.render(idle_state(), views.History(), tui.Panel(), 100, 20, PLAIN))
+    assert "?" not in text.replace("F1Help", "")
 
 
 # --- logs and --once -------------------------------------------------------------------------------
@@ -129,10 +121,9 @@ def test_plain_line_prints_not_started_instead_of_none(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("ts", ["0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"])
-def test_impossible_dates_never_break_a_layout(ts):
+def test_impossible_dates_never_break_the_screen(ts):
     s = views.State(summary=usage.summarize({"five_hour": {"utilization": 1, "resets_at": ts}}), next_at=NOW + 300, now=NOW)
-    for layout in views.LAYOUTS:
-        assert "?" in "\n".join(views.render(layout, s, views.History(), tui.Panel(), 100, 20, PLAIN)).replace("F1Help", "")
+    assert "?" in "\n".join(views.render(s, views.History(), tui.Panel(), 100, 20, PLAIN)).replace("F1Help", "")
 
 
 @pytest.mark.parametrize("used", [float("nan"), float("inf")])

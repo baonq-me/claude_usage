@@ -1,12 +1,8 @@
-"""Screen layouts for the console, as pure functions: (state, width, height) -> lines.
+"""The console screen after htop, as pure functions: (state, width, height) -> lines.
 
-Three layouts, cycled with F2 / l in this order (htop -> compact -> line -> htop):
-
-- htop:    htop-style. Meters (one `[|||| 24.0% 6h59m]` row per window) and a status row,
-           then a scrollable history panel (newest first; the mouse wheel scrolls it),
-           then a clickable function-key bar on the last row.
-- compact: one line per window plus a footer. For a small fixed display.
-- line:    a single status-bar line.
+Meters (one `[|||| 24.0% 6h59m]` row per window) and the account and session details, then a
+scrollable history panel (newest first; the mouse wheel scrolls it), then a clickable
+function-key bar on the last row.
 
 Nothing here touches the terminal; console.run() feeds these lines to tui.Screen.
 The history is kept in memory only and holds usage numbers, never secrets.
@@ -19,23 +15,20 @@ from dataclasses import dataclass, field
 
 from . import config, profile, tui, usage
 
-LAYOUTS = ("htop", "compact", "line")
 HISTORY_MAX = 288  # 24 h of 5-minute updates
-SHORT = {"five_hour": "5h", "seven_day": "7d"}
 FUNCTION_BAR = tui.FunctionBar([
     ("F1", "Help  ", "help"),
-    ("F2", "Layout", "layout"),
     ("F5", "Update", "update"),
     ("F9", "Clear ", "clear"),
     ("F10", "Quit  ", "quit"),
 ])
 HELP = [
     "claude_usage keys",
-    " F2 l       switch layout          wheel ↑ ↓   scroll history",
+    " F1 ?       this help              wheel ↑ ↓   scroll history",
     " F5 r       update now             ↑ ↓         scroll a row",
     " F9         clear history          PgUp PgDn   scroll a page",
     " F10 q      quit                   Home End    newest / oldest",
-    " F1 ?       this help              click       function bar",
+    "                                   click       function bar",
     " Shift-drag selects text while mouse mode is on · any key closes",
 ]
 
@@ -58,14 +51,6 @@ def clean_message(text, limit: int = MESSAGE_MAX) -> str:
 
 def short_reason(error: str | None, limit: int = 32) -> str:
     return clean_message(error, limit) if error else ""
-
-
-def next_layout(current: str) -> str:
-    """htop -> compact -> line -> htop. Unknown names start over at htop."""
-    try:
-        return LAYOUTS[(LAYOUTS.index(current) + 1) % len(LAYOUTS)]
-    except ValueError:
-        return LAYOUTS[0]
 
 
 # --- styling ------------------------------------------------------------------------------------
@@ -114,14 +99,6 @@ def parse_ts(ts) -> dt.datetime | None:
         return dt.datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone()
     except ValueError:
         return None
-
-
-def short_when(ts, now: float) -> str:
-    """Reset time as 'Tue 05:00', or '12 Dec' when more than 6 days away; '' if unknown."""
-    when = parse_ts(ts)
-    if when is None:
-        return ""
-    return f"{when:%d %b}" if when.timestamp() - now > 6 * 86400 else f"{when:%a %H:%M}"
 
 
 IDLE = "idle"      # the 5-hour window starts with the first message; until then there is no reset time
@@ -225,42 +202,6 @@ class History:
             out.append(f" {stamp:<8}{cells}  {event}")
         return out
 
-
-# --- status pieces shared by the layouts --------------------------------------------------------------
-
-def login_part(state: State, st: Style, short: bool = False) -> str:
-    """'Login 28d23h' (red under 3 days), 'Login expired', '' when there is no token record."""
-    t = state.tokens
-    if not t:
-        return ""
-    at = t.get("relogin_at")
-    if not at:
-        return "login ?" if short else f"{st.cyan('Login')} ?"
-    left = at - state.now
-    if left <= 0:
-        return st.red("login expired" if short else "Login expired")
-    text = short_span(left)
-    urgent = left < 3 * 86400
-    if short:
-        return st.red(f"login {text}") if urgent else f"login {text}"
-    return f"{st.cyan('Login')} {st.red(text) if urgent else text}"
-
-
-def schedule_part(state: State, st: Style, short: bool = False) -> str:
-    wait = short_span(state.next_at - state.now)
-    if state.fetching:
-        return "updating…" if short else st.cyan("Updating…")
-    if state.held:
-        return st.yellow(f"rate limited {wait}" if short else f"Rate limited · next {wait}")
-    if state.failures:
-        reason = short_reason(state.error)
-        if short:
-            return st.red(f"!retry {wait}" + (f" · {reason}" if reason else ""))
-        return st.red(f"Retry {wait} ({state.failures}× failed)" + (f": {reason}" if reason else ""))
-    return f"↻{wait}" if short else f"{st.cyan('Next')} {wait}"
-
-
-# --- layouts ---------------------------------------------------------------------------------------
 
 # --- htop-style text meters (right column) ---------------------------------------------------------
 
@@ -425,14 +366,6 @@ def bar_meters(state: State, width: int, st: Style) -> list[str]:
             for k, w in summary.items()]
 
 
-def account_line(state: State, st: Style) -> str | None:
-    """Compact layout's top line: name · plan · org (never the email)."""
-    p = state.profile or {}
-    parts = [st.bold(p["name"]) if p.get("name") else None, p.get("plan"), p.get("org")]
-    parts = [x for x in parts if x]
-    return " · ".join(parts) if parts else None
-
-
 def _meter(label: str, lw: int, used: float, text: str, width: int, st: Style) -> str:
     """htop meter: ' 5-hour [||||||||        24.0% 6h59m]' sized to `width`."""
     inner = width - (1 + lw + 1 + 2)
@@ -451,8 +384,8 @@ def alert_help(state: State) -> list[str]:
         f"   {label}: no estimate, {reason}" for label, reason in state.reasons.items()]
 
 
-def render_htop(state: State, history: History, panel: tui.Panel, width: int, height: int,
-                st: Style, show_help: bool = False) -> list[str]:
+def render(state: State, history: History, panel: tui.Panel, width: int, height: int,
+           st: Style, show_help: bool = False) -> list[str]:
     lines = header(state, width, st)
 
     room = height - len(lines) - 1  # rows left for the panel, keeping the function bar
@@ -475,83 +408,29 @@ def render_htop(state: State, history: History, panel: tui.Panel, width: int, he
     return lines
 
 
-def render_compact(state: State, width: int, height: int, st: Style) -> list[str]:
-    summary = state.summary or {}
-    lw = max([6] + [len(_label(k, w)) for k, w in summary.items()])
-    bar_w = 16
-    top = account_line(state, st)
-    lines = [top] if top else []
-    if not summary:
-        lines.append(st.dim("waiting for first update…"))
-    alerts = dict(current_alerts(state))
-    for key, w in summary.items():
-        filled = round(bar_w * min(max(w["used"], 0.0), 100.0) / 100)
-        bar = st.level(w["used"], "█" * filled) + st.dim("░" * (bar_w - filled))
-        when = short_when(w["resets_at"], state.now)
-        lines.append(f"{_label(key, w):<{lw}} {bar} {w['used']:>3.0f}% {st.dim('│')} "
-                     f"{until(w['resets_at'], state.now, key):>6}  {st.dim(when)}"
-                     + (f" {st.dim('│')} {st.red('limit ~' + alert_when(key, alerts[key], state.now))}" if key in alerts else ""))
-    updated = dt.datetime.fromtimestamp(state.last_ok).strftime("%H:%M") if state.last_ok else "--:--"
-    footer = [updated, schedule_part(state, st, short=True), login_part(state, st, short=True), "r q l",
-              st.dim(state.web.removeprefix("http://") if state.web.startswith("http") else "web off") if state.web else ""]
-    lines.append(st.dim(" · ").join(p for p in footer if p))
-    return lines[:max(1, height)]
-
-
-def render_line(state: State, width: int, height: int, st: Style) -> list[str]:
-    summary = state.summary or {}
-    parts = []
-    alerts = dict(current_alerts(state))
-    for key, w in summary.items():
-        pct = st.level(w["used"], f"{w['used']:.0f}%")
-        parts.append(f"{SHORT.get(key, _label(key, w))} {pct} {until(w['resets_at'], state.now, key)}"
-                     + (" " + st.red("!" + alert_when(key, alerts[key], state.now).replace(" ", "")) if key in alerts else ""))
-    parts = parts or ["waiting…"]
-    tail = schedule_part(state, st, short=True)
-    login = login_part(state, st, short=True)
-    t = state.tokens or {}
-    if login and t.get("relogin_at") and t["relogin_at"] - state.now >= 3 * 86400:
-        login = ""  # only shown when it matters
-    return [st.dim(" │ ").join(parts + [p for p in (tail, login) if p])]
-
-
-def render(layout: str, state: State, history: History, panel: tui.Panel, width: int, height: int,
-           st: Style, show_help: bool = False) -> list[str]:
-    if layout == "compact":
-        return render_compact(state, width, height, st)
-    if layout == "line":
-        return render_line(state, width, height, st)
-    return render_htop(state, history, panel, width, height, st, show_help)
-
-
 # --- input -> action --------------------------------------------------------------------------------
 
 KEY_ACTIONS = {
     "q": "quit", "f10": "quit",
     "r": "update", "f5": "update",
-    "l": "layout", "f2": "layout",
     "?": "help", "h": "help", "f1": "help",
     "f9": "clear",
     "up": "scroll_up", "down": "scroll_down", "pgup": "page_up", "pgdn": "page_down",
     "home": "home", "end": "end", "esc": "close",
 }
-HTOP_ONLY = {"scroll_up", "scroll_down", "page_up", "page_down", "home", "end", "clear",
-             "wheel_up", "wheel_down"}
 
 
-def action_for(event, layout: str, height: int) -> str | None:
+def action_for(event, height: int) -> str | None:
     """Map a decoded Key/Mouse event to an action name (None = ignore)."""
     if isinstance(event, tui.Key):
         action = KEY_ACTIONS.get(event.name)
     elif isinstance(event, tui.Mouse):
         if event.kind in ("wheel_up", "wheel_down"):
             action = event.kind
-        elif event.kind == "click" and layout == "htop" and event.y == height - 1:
+        elif event.kind == "click" and event.y == height - 1:
             action = FUNCTION_BAR.hit(event.x)
         else:
             action = None
     else:
         action = None
-    if action in HTOP_ONLY and layout != "htop":
-        return None
     return action

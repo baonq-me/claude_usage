@@ -2,8 +2,7 @@
 
 Checks: The htop header: text meter order and values (account, masked or full email, plan,
 extra usage in USD/JPY/KWD/EUR, sign-in, updates, uptime), two columns at 96–200 columns,
-stacking at 40–95, long values cut, every size fits, the compact account line has no email,
-the line layout shows no account.
+stacking at 40–95, long values cut, every size fits.
 """
 import re
 
@@ -148,14 +147,14 @@ def test_narrow_header_pairs_short_meters():
 def test_long_values_are_cut_not_wrapped():
     long = {**PROFILE, "name": "A" * 200, "org": "B" * 200}
     for width in (60, 120):
-        lines = views.render_htop(state(profile=long), views.History(), tui.Panel(), width, 20, views.Style(True))
+        lines = views.render(state(profile=long), views.History(), tui.Panel(), width, 20, views.Style(True))
         assert len(lines) == 20
         assert all(tui.visible_len(tui.fit(l, width)) == width for l in lines)
 
 
 @pytest.mark.parametrize("width, height", [(40, 8), (60, 12), (96, 14), (120, 30), (200, 50)])
 def test_full_htop_screen_fits(width, height):
-    lines = views.render_htop(state(), views.History(), tui.Panel(), width, height, views.Style(True))
+    lines = views.render(state(), views.History(), tui.Panel(), width, height, views.Style(True))
     assert len(lines) == height and lines[-1].startswith("\x1b") or lines[-1].startswith("F1")
     assert all(tui.visible_len(tui.fit(l, width)) == width for l in lines)
 
@@ -165,23 +164,6 @@ def test_wide_header_frees_rows_for_history():
     for i in range(50):
         hist.record(NOW - i, SUMMARY, None)
     wide, narrow = tui.Panel(), tui.Panel()
-    views.render_htop(state(), hist, wide, 120, 30, PLAIN)
-    views.render_htop(state(), hist, narrow, 60, 30, PLAIN)
+    views.render(state(), hist, wide, 120, 30, PLAIN)
+    views.render(state(), hist, narrow, 60, 30, PLAIN)
     assert wide.height > narrow.height
-
-
-# --- compact account line ---------------------------------------------------------------------------
-
-def test_compact_has_account_line_without_email():
-    lines = views.render_compact(state(), 80, 24, PLAIN)
-    assert lines[0] == "Alex Tran · Max 20x · Example Co"
-    assert "@" not in text(lines) and len(lines) == 5
-
-
-def test_compact_without_profile_is_unchanged():
-    assert len(views.render_compact(state(profile=None), 80, 24, PLAIN)) == 4
-
-
-def test_line_layout_never_shows_account():
-    [line] = views.render_line(state(), 200, 1, PLAIN)
-    assert "Alex" not in line and "@" not in line and "Max 20x" not in line

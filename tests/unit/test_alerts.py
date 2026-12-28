@@ -1,6 +1,6 @@
 """Early-limit alerts on screen and in the CLI.
 
-Checks: One limit or several share a single alert (htop row, compact, line, no-terminal line,
+Checks: One limit or several share a single alert (console row, no-terminal line,
 `--once`), wording that shrinks to the column, nothing shown when quiet or when the time has
 passed, F1 help naming the method and missing estimates. `Forecaster` and `LogFeed`: samples,
 two-check rule, `pace` never reads logs, log errors never raised, `--once` covers weekly
@@ -41,8 +41,8 @@ def state(found=(), **kw):
     return views.State(**{**dict(summary=SUMMARY, now=NOW, next_at=NOW + 240, alerts=list(found), profile=PROFILE), **kw})
 
 
-def screen(layout, s, width=100, height=30, **kw):
-    return views.render(layout, s, views.History(), tui.Panel(), width, height, PLAIN, **kw)
+def screen(s, width=100, height=30, **kw):
+    return views.render(s, views.History(), tui.Panel(), width, height, PLAIN, **kw)
 
 
 # --- wording ---------------------------------------------------------------------------------------
@@ -72,19 +72,18 @@ def test_wording_shrinks_to_the_room(found):
 ])
 def test_quiet_when_there_is_nothing_to_say(s):
     assert views.alert_text(s) is None
-    for layout in views.LAYOUTS:
-        text = "\n".join(screen(layout, s))
-        assert "Alert" not in text and "limit ~" not in text and "!" not in text
+    text = "\n".join(screen(s))
+    assert "Alert" not in text and "limit ~" not in text and "!" not in text
 
 
 def test_five_hour_alert_after_midnight_has_no_day():
     assert views.alert_when("five_hour", dt.datetime(2026, 12, 29, 0, 5).timestamp(), NOW) == "00:05"
 
 
-# --- layouts ---------------------------------------------------------------------------------------
+# --- screen ---------------------------------------------------------------------------------------
 
 def test_htop_has_one_alert_row_under_the_plan():
-    lines = screen("htop", state(BOTH))
+    lines = screen(state(BOTH))
     assert [l.split("] ")[-1] for l in lines[1:3]] == ["Plan: Max", "Alert: 5-hour ~23:20 + 7-day ~Wed 10:30"]
     assert sum("Alert:" in l for l in lines) == 1
 
@@ -92,7 +91,7 @@ def test_htop_has_one_alert_row_under_the_plan():
 @pytest.mark.parametrize("width", [40, 60, 95, 96, 120, 200])
 @pytest.mark.parametrize("found", [BOTH[1:], BOTH])
 def test_htop_alert_is_never_cut(width, found):
-    lines = screen("htop", state(found), width=width)
+    lines = screen(state(found), width=width)
     row = next(l for l in lines if "Alert:" in l)
     assert "…" not in row and "10:30" in row
     assert all(tui.visible_len(l) <= width for l in lines)
@@ -103,16 +102,9 @@ def test_htop_alert_is_red_and_only_the_alert():
     assert "\x1b[31mAlert:\x1b[0m \x1b[31m5-hour" in text
 
 
-def test_compact_and_line_mark_each_window_at_risk():
-    compact = screen("compact", state(BOTH))
-    assert compact[1].endswith("│ limit ~23:20") and compact[2].endswith("│ limit ~Wed 10:30")
-    assert "limit" not in compact[3]
-    assert screen("line", state(BOTH))[0].startswith("5h 71% 2h10m !23:20 │ 7d 74% 2d16h !Wed10:30 │ Fable 21% 2d16h │")
-
-
 def test_help_names_the_method_and_missing_estimates():
     s = state(method="odds", reasons={"5-hour": "needs 15 min of readings"})
-    text = "\n".join(screen("htop", s, show_help=True))
+    text = "\n".join(screen(s, show_help=True))
     assert "Alerts use 'odds'" in text and "5-hour: no estimate, needs 15 min of readings" in text
 
 

@@ -2,7 +2,7 @@
 
 Checks: The real full-screen console in a pseudo-terminal, with a fake fetch and a
 pre-filled history: SGR mouse wheel and keys scroll the history, a click on `F10Quit` quits,
-`F2`/`l`/a click on `F2Layout` cycles htop → compact → line, resize redraws, help opens and
+resize redraws, help opens and
 closes, `--no-mouse`, and the terminal is restored after `q` and SIGTERM. The account
 (masked email) sits beside the bars at 110 columns and moves below them after a resize to
 60. With the web dashboard beside it: same numbers with one request per update, `r` at most
@@ -55,7 +55,7 @@ class Prefilled(views.History):
 views.History = Prefilled
 {run}
 """
-CONSOLE = "sys.exit(console.run(300, layout={layout!r}, mouse={mouse!r}))"
+CONSOLE = "sys.exit(console.run(300, mouse={mouse!r}))"
 # The whole program without the sign-in. Every usage request raises the 5-hour number by one.
 PROGRAM = """
 from claude_usage import __main__ as cli, history_logs
@@ -74,12 +74,12 @@ sys.exit(code)
 
 
 class App:
-    def __init__(self, tmp_path, cols=60, rows=20, layout="htop", mouse=True, argv=None):
+    def __init__(self, tmp_path, cols=60, rows=20, mouse=True, argv=None):
         self.master, slave = pty.openpty()
         self.resize(cols, rows, signal_child=False)
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
         env.update(NO_COLOR="1", TERM="xterm-256color", CLAUDE_CONFIG_DIR=str(tmp_path), CLAUDE_USAGE_DATA_DIR=str(tmp_path / "data"))
-        run = CONSOLE.format(layout=layout, mouse=mouse) if argv is None else PROGRAM.format(argv=argv)
+        run = CONSOLE.format(mouse=mouse) if argv is None else PROGRAM.format(argv=argv)
         self.proc = subprocess.Popen(
             [sys.executable, "-c", CHILD.format(repo=str(REPO), run=run)],
             stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path, env=env, start_new_session=True)
@@ -193,35 +193,12 @@ def test_keyboard_scrolls_like_the_wheel(app_factory):
 def test_click_on_f10_quit_exits_and_restores(app_factory):
     app = app_factory(cols=60, rows=20)
     app.wait_for(b"F10Quit")
-    x = len("F1Help  F2LayoutF5UpdateF9Clear ") + 2  # inside "F10Quit", 1-based
+    x = len("F1Help  F5UpdateF9Clear ") + 2  # inside "F10Quit", 1-based
     app.send(sgr(0, x, 20) + sgr(0, x, 20, release=True))
     assert app.finish() == 0
     tail = app.raw[app.raw.rfind(b"\x1b[?1049h"):]
     for seq in (b"\x1b[?1000l", b"\x1b[?1006l", b"\x1b[?25h", b"\x1b[?1049l"):
         assert seq in tail
-
-
-def test_f2_and_l_cycle_htop_compact_line(app_factory):
-    app = app_factory(cols=70, rows=20)
-    app.wait_for(b"F1Help")
-    app.send(b"\x1bOQ")                     # F2 -> compact
-    app.wait_for(b"r q l")
-    app.send(b"l")                          # -> line
-    app.wait_for("5h 24% ".encode())
-    x = len("F1Help  ") + 3
-    app.send(b"\x1bOQ")                     # -> back to htop
-    app.wait_for(b"F1Help")
-    app.send(sgr(0, x, 20, release=True))   # click "F2Layout" -> compact again
-    app.wait_for(b"r q l")
-
-
-def test_wheel_does_nothing_outside_htop(app_factory):
-    app = app_factory(layout="compact")
-    app.wait_for(b"r q l")
-    app.pump(0.3)
-    app.send(sgr(65, 5, 2))
-    out = ANSI.sub(b"", app.pump(0.5))
-    assert b"TIME" not in out and b"F1Help" not in out
 
 
 def test_resize_redraws_at_the_new_size(app_factory):
@@ -267,27 +244,6 @@ def test_no_mouse_leaves_mouse_reporting_off(app_factory):
     app.send(b"q")
     app.finish()
     assert b"\x1b[?1000h" not in app.raw and b"\x1b[?1006h" not in app.raw
-
-
-def test_mouse_reporting_only_on_in_htop_layout(app_factory):
-    """Outside htop the mouse does nothing, so reporting is turned off to keep text selection."""
-    app = app_factory(cols=70, rows=20)
-    app.wait_for(b"F1Help")
-    app.send(b"\x1bOQ")  # F2 -> compact
-    out = app.wait_for(b"r q l")
-    assert b"\x1b[?1000l" in out
-    app.send(b"l")        # -> line
-    app.wait_for("5h 24% ".encode())
-    app.send(b"l")        # -> htop again
-    out = app.wait_for(b"F1Help")
-    assert b"\x1b[?1000h" in out and b"\x1b[?1006h" in out
-
-
-def test_starting_in_compact_turns_mouse_off(app_factory):
-    app = app_factory(layout="compact")
-    app.wait_for(b"r q l")
-    on, off = app.raw.rfind(b"\x1b[?1000h"), app.raw.rfind(b"\x1b[?1000l")
-    assert off > on
 
 
 def test_header_shows_account_beside_bars_then_stacks_when_narrow(app_factory):
