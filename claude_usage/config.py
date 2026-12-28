@@ -43,6 +43,9 @@ POLL_INTERVAL_S = int(os.environ.get("CLAUDE_USAGE_INTERVAL", "300"))  # console
 LAYOUT = os.environ.get("CLAUDE_USAGE_LAYOUT", "htop").strip().lower() or "htop"
 MOUSE = os.environ.get("CLAUDE_USAGE_MOUSE", "1").strip().lower() not in ("0", "false", "no", "off")
 WHEEL_ROWS = max(1, int(os.environ.get("CLAUDE_USAGE_WHEEL_ROWS", "3")))  # history rows per wheel notch
+# Early-limit alerts: how to judge whether a limit will be reached before it resets.
+# pace (live readings only) | routine | odds | all (two must agree); all but pace read local logs.
+METHOD = os.environ.get("CLAUDE_USAGE_METHOD", "pace").strip().lower() or "pace"
 SHOW_EMAIL = os.environ.get("CLAUDE_USAGE_SHOW_EMAIL", "0").strip().lower() in ("1", "true", "yes", "on")  # else masked
 
 # Network resilience. Short timeouts keep a poor link from stalling the app; transient

@@ -10,6 +10,10 @@
 | `profile.py` | `GET /api/oauth/profile` (same scope, refresh and 429 handling as usage; errors never include the body). `summarize()` returns name, email, plan, tier and org, each a cleaned string or None; `mask_email()` hides the email for display |
 | `console.py` | The update loop: `Poller` (schedule, backoff, rate-limit hold) and a background fetch thread. It drives the full-screen TUI, or prints one line per update without a terminal |
 | `views.py` | Pure layouts (htop, compact, line) as `(state, width, height) → lines`. The htop header has bar meters on the left and text meters (Account, Plan, Extra usage, Sign-in, Updates, Uptime) on the right, stacked below 96 columns. Also the in-memory `History`, the F2 cycle, and mapping keys and mouse to actions |
+| `alerts.py` | `Forecaster`: feeds each update to the chosen forecast method and keeps the alerts. `LogFeed`: refreshes the local logs in a background thread |
+| `forecast.py` | Pure maths: will a window likely reach 100% well before its reset? Methods `pace`, `routine`, `odds` and `all`, plus `Samples` (live readings), `Volume` (token sums) and `AlertTracker` (two checks in a row) |
+| `history_logs.py` | Reads token counts, model, time, session and folder name from Claude Code's local logs, read-only and incrementally. Never message text |
+| `report.py` | Weekly totals, filters and CSV text from those replies. Pure |
 | `shapes.py` | Plain data classes shared by the forecast, log reader, console and web page. No I/O |
 | `store.py` | The in-memory secret store. Nothing is written to disk |
 | `tui.py` | Stdlib terminal UI engine after htop, no curses: raw ANSI output, SGR mouse and key `Decoder`, scrolling `Panel`, clickable `FunctionBar`, diff `Screen`, `Terminal` session that always restores the terminal |

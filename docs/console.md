@@ -55,6 +55,34 @@ A first line with name · plan · organization (no email; left out when the prof
 
 A single status-bar line. `login …` is added only when less than 3 days are left.
 
+## Early-limit alerts
+
+The console stays quiet unless a limit is **likely to be reached well before it resets**. Then one red alert appears.
+
+| Layout | One limit | Several |
+|---|---|---|
+| htop | `Alert: 7-day limit likely ~Wed 10:30, 1d4h early` | `Alert: 5-hour ~23:20 + 7-day ~Wed 10:30` |
+| compact | `limit ~Wed 10:30` at the end of that window's line | the same on each line |
+| line | `!Wed10:30` after that window | the same after each window |
+
+- **Rules:** 100% must be expected at least 15 minutes before a 5-hour reset, or 3 hours before a weekly reset. Two updates in a row must agree, and two must disagree before an alert goes away.
+- **No estimate, no alert.** `F1` shows the method in use and why a window has no estimate yet.
+- **`--once`** has a single reading, so it covers the weekly limits only.
+
+Choose the method with `--method` or `CLAUDE_USAGE_METHOD`:
+
+| Method | How it estimates | Reads local logs |
+|---|---|---|
+| `pace` (default) | You keep going as fast as now. 5-hour: the last 30 minutes, and only if that would use 1.5 times what is left. Weekly: the average since the window started | no |
+| `routine` | Your average for the same hours over the past 4 weeks | yes |
+| `odds` | How many similar past windows used enough from this point to reach 100%. Weekly: the past 8 weeks, alert from 50%. 5-hour: the 20 most similar past windows, alert from 70% | yes |
+| `all` | Runs all three. At least two must agree | yes |
+
+- **Expect false alerts with `pace`.** In a rough test on one user's logs, 3 to 5 in 10 were false. `odds` had the fewest, but stayed silent more often before a real hit.
+- **Log methods count this computer only.** They turn tokens into % using what this computer's logs show for the current window. If much of the window's use came from another device or claude.ai, they can alert too early.
+- **What is read from the logs:** token counts, model, time, session id and folder name from `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`). Never message text. Nothing is written to disk.
+- Claude Code deletes old logs after `cleanupPeriodDays` (30 by default). `routine` and `odds` need at least 4 weeks, so raise that setting to use them.
+
 ## Bad networks
 
 - **Each request** has a short timeout: 5 s to connect and 15 s to read (30 s for sign-in and refresh). Transient failures are retried twice with backoff: a refused or reset connection, a timeout, a reply cut off mid-way, and 5xx. A 503's `Retry-After` is honoured.
