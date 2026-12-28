@@ -1,6 +1,6 @@
 # Configuration
 
-All settings are environment variables. The endpoints are unofficial, so every host can be overridden.
+These environment variables change the defaults. The endpoints are unofficial, so every host can be overridden.
 
 | Variable | Default | Notes |
 |---|---|---|

@@ -385,10 +385,14 @@ def test_lock(machine, state):
 @pytest.mark.parametrize("broken, left", [(set(), "1.1.0"), ({"1.1.0"}, "1.0.0")])
 def test_ctrl_c_waits_until_the_install_is_whole(machine, broken, left):
     machine.broken, machine.on_pip = broken, lambda: signal.raise_signal(signal.SIGINT)
-    before = signal.getsignal(signal.SIGINT)
-    with pytest.raises(KeyboardInterrupt):
-        updates.install(NEWER, NOW, lambda *a, **k: None)
-    assert machine.version == left and signal.getsignal(signal.SIGINT) is before
+    # a test run started in the background has Ctrl-C ignored
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            updates.install(NEWER, NOW, lambda *a, **k: None)
+        assert machine.version == left and signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    finally:
+        signal.signal(signal.SIGINT, before)
     assert updates._load().get("bad_version") == ("1.1.0" if broken else None)
 
 

@@ -256,7 +256,9 @@ def _wait_for_pip(box):
 
 
 def test_ctrl_c_during_pip(box):
-    p = box.start("-c", INSTALL, "60", pip="slow", start_new_session=True)
+    p = box.start("-c", INSTALL, "60", pip="slow", start_new_session=True,
+                  # a test run started in the background would hand down an ignored Ctrl-C
+                  preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler))
     _wait_for_pip(box)
     os.killpg(p.pid, signal.SIGINT)     # as the terminal does
     assert p.communicate(timeout=60)[0].endswith("interrupted\n") and box.version() == "1.1.0"
