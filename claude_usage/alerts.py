@@ -67,7 +67,8 @@ class LogFeed:
         if not replies:
             return None
         if model not in volumes:
-            volumes[model] = forecast.Volume(replies, model)
+            since = replies[-1].at - LOG_DAYS * shapes.DAY  # the web page reads more, but older habits don't count
+            volumes[model] = forecast.Volume((r for r in replies if r.at >= since), model)
         return volumes[model]
 
 

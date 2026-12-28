@@ -27,7 +27,7 @@ DEFAULT_WEEKS = 8
 LOG_DAYS = 3650  # everything, so an import can tell what is already counted
 FOLDER_EVERY_S = 5.0  # how often the data folder is checked
 UPLOAD_MAX = 4 * merge.MAX_BYTES  # one form, all files together
-LOGS_WAIT_S = 30.0
+LOGS_WAIT_S = 60.0
 FILTER_MAX = 300
 CSV_FILES = ("/weekly.csv", "/daily.csv", "/replies.csv")
 
@@ -47,9 +47,10 @@ class Dashboard:
         self.folder = folder or imports.Folder(config.DATA_DIR, imports.machine_name(config.MACHINE))
         self.token = secrets.token_urlsafe(24)  # proves that an import came from this page
         self.imported: list[shapes.ImportResult] = []  # results of the latest import
-        self._folder_at = -FOLDER_EVERY_S
+        self._folder_lock = threading.Lock()  # held while files are read, which may take long; pages never wait for it
         self._merged: tuple = (None, None, None)  # (local replies, imported replies, both combined)
         self._reports: dict = {}
+        self._reports_of: list | None = None  # the replies the cached reports were made from
         self._lock = threading.RLock()
 
     def tick(self) -> None:
@@ -61,10 +62,6 @@ class Dashboard:
             self.problem = f"internal error ({type(e).__name__})"
 
     def _tick(self) -> None:
-        if not 0 <= time.monotonic() - self._folder_at < FOLDER_EVERY_S:
-            self._folder_at = time.monotonic()
-            with self._lock:
-                self.folder.refresh()
         if self.poller.due():
             try:
                 self.poller.poll()
@@ -79,9 +76,23 @@ class Dashboard:
 
     def run(self, stop: threading.Event) -> None:
         self.feed.start()  # don't make the report wait for the first usage reply
+        threading.Thread(target=self._watch_folder, args=(stop,), daemon=True).start()
         while not stop.is_set():
             self.tick()
             stop.wait(1.0)
+
+    def _watch_folder(self, stop: threading.Event) -> None:
+        """In its own thread: a file in a cloud folder may be downloaded only when it is opened."""
+        while not stop.is_set():
+            try:
+                self.check_folder()
+            except Exception:  # noqa: BLE001 - tried again next time; the live limits go on
+                pass
+            stop.wait(FOLDER_EVERY_S)
+
+    def check_folder(self) -> None:
+        with self._folder_lock:
+            self.folder.refresh()
 
     def replies(self) -> list[shapes.Reply] | None:
         """This computer's replies and the imported ones, each once. None while the logs are being read."""
@@ -98,8 +109,9 @@ class Dashboard:
         end = time.monotonic() + LOGS_WAIT_S
         while self.feed.replies is None and time.monotonic() < end:
             time.sleep(0.05)
-        with self._lock:
+        with self._folder_lock:
             results = []
+            self.folder.refresh()
             for name, data in files:
                 known = {r.id for r in self.replies() or self.folder.replies}
                 results.append(self.folder.add(name, data, known))
@@ -113,10 +125,10 @@ class Dashboard:
             replies, now = self.replies(), self.clock()
             if replies is None:
                 return None
-            key = (id(replies), dt.date.fromtimestamp(now), weeks, model, project, machine)
+            if self._reports_of is not replies or len(self._reports) >= 32:
+                self._reports, self._reports_of = {}, replies
+            key = (dt.date.fromtimestamp(now), weeks, model, project, machine)
             if key not in self._reports:
-                if len(self._reports) >= 32 or any(k[0] != id(replies) for k in self._reports):
-                    self._reports.clear()
                 self._reports[key] = report.build(replies, now, weeks, model, project, machine)
             return self._reports[key]
 

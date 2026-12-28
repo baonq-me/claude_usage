@@ -384,9 +384,44 @@ def test_files_dropped_into_the_folder_appear(board, tmp_path):
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "synced.csv").write_bytes(laptop_file())
     (tmp_path / "data" / "broken.csv").write_text("nonsense")
-    board.tick()
+    board.check_folder()
     page = board.page(8)
     assert "laptop" in [m.name for m in page.report.machines] and [i.name for i in page.imports] == ["broken.csv"]
+
+
+def test_pages_do_not_wait_while_files_are_read(server, board, monkeypatch):
+    reading, go_on = threading.Event(), threading.Event()
+    monkeypatch.setattr(board.folder, "refresh", lambda: reading.set() or go_on.wait(5))
+    t = threading.Thread(target=board.check_folder)
+    t.start()
+    assert reading.wait(2)
+    began = time.monotonic()
+    assert ask(server)[0].status == ask(server, "/daily.csv")[0].status == 200 and time.monotonic() - began < 2
+    go_on.set()
+    t.join()
+
+
+def test_a_file_copied_in_just_before_its_upload_is_not_new(board, tmp_path):
+    board.feed.refresh()
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "copied.csv").write_bytes(laptop_file())
+    board.add_files([("replies.csv", laptop_file())])
+    assert (board.imported[0].new, board.imported[0].known) == (0, 20)
+
+
+def test_running_dashboard_picks_up_folder_and_usage(board, tmp_path, monkeypatch):
+    monkeypatch.setattr(web, "FOLDER_EVERY_S", 0.05)
+    stop = threading.Event()
+    t = threading.Thread(target=board.run, args=(stop,))
+    t.start()
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "synced.csv").write_bytes(laptop_file())
+    end = time.monotonic() + 5
+    while not (board.folder.replies and board.poller.summary) and time.monotonic() < end:
+        time.sleep(0.02)
+    stop.set()
+    t.join(5)
+    assert len(board.folder.replies) == 20 and board.poller.summary
 
 
 @pytest.mark.parametrize("kw", [

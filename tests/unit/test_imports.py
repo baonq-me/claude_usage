@@ -1,12 +1,13 @@
 """The data folder: exporting this computer's replies and reading other machines' files.
 
 Checks: Machine names (chosen, bad, the default that names nobody), `export` content, name,
-rights and place, a second export of the same day never loses rows, nothing to export,
+rights and place, one file per machine that is only extended, large exports split, unreadable ones left alone, nothing to export,
 `--weeks`. The folder: missing, new, changed, removed, refused and unreadable files, other
 file types. Uploads: kept once, not kept when all is known, refused, unsaveable. Export and
 import again changes no total. The command line for `export` needs no sign-in.
 """
 import csv
+import dataclasses
 import datetime as dt
 import os
 import runpy
@@ -48,6 +49,10 @@ def ids(found):
 # --- names -----------------------------------------------------------------------------------------
 
 def test_default_name_is_stable_and_names_nobody(monkeypatch):
+    name = imports.machine_name()
+    assert name == imports.machine_name() and name.startswith("machine-") and len(name) == 14
+    monkeypatch.setattr(imports.sys, "platform", "other")   # no /etc/machine-id either
+    monkeypatch.setattr(imports.Path, "read_text", lambda *a: "")
     monkeypatch.setattr(imports.uuid, "getnode", lambda: 0x001122334455)
     name = imports.machine_name()
     assert name == imports.machine_name() and name.startswith("machine-") and len(name) == 14
@@ -70,14 +75,15 @@ def test_chosen_name_is_tidied():
 
 def test_export_writes_a_private_file_with_every_reply(tmp_path):
     path, count = export(tmp_path / "new" / "data", replies(), "my laptop/2")
-    assert path == tmp_path / "new" / "data" / "claude-usage_my-laptop-2_2026-12-28.csv" and count == 5
+    assert path == tmp_path / "new" / "data" / f"claude-usage_{imports._file_part('my laptop/2')}.csv" and count == 5
+    assert path.name.startswith("claude-usage_my-laptop-2-")
     assert stat.S_IMODE(path.stat().st_mode) == 0o600 and stat.S_IMODE(path.parent.stat().st_mode) == 0o700
     rows = list(csv.DictReader(open(path, newline="")))
     assert {r["machine"] for r in rows} == {"my laptop/2"} and len(rows) == 5
     assert os.listdir(path.parent) == [path.name]  # no temporary file left
 
 
-def test_second_export_of_a_day_never_loses_rows(tmp_path):
+def test_second_export_never_loses_rows(tmp_path):
     export(tmp_path, replies(5))
     path, count = export(tmp_path, replies(3, first=4))
     assert count == 7 and ids(merge.parse(path.read_bytes(), "").replies) == list(range(7))
@@ -93,6 +99,35 @@ def test_nothing_to_export(tmp_path):
     with pytest.raises(ValueError, match="no replies"):
         export(tmp_path / "x", [])
     assert not (tmp_path / "x").exists()
+
+
+def test_names_that_look_alike_get_their_own_files(tmp_path):
+    assert len({export(tmp_path, replies(1), n)[0] for n in ("my laptop", "my-laptop", "my/laptop", "Bảo", "机器")}) == 5
+
+
+def test_large_export_is_split_and_reads_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(merge, "MAX_BYTES", 3000)
+    assert export(tmp_path, replies(100))[1] == 100
+    path, count = export(tmp_path, replies(3, first=100))   # the logs are gone, the files keep everything
+    assert count == 103 and len(list(tmp_path.iterdir())) > 3
+    f = imports.Folder(tmp_path, "mac")
+    f.refresh()
+    assert f.problems == [] and ids(f.replies) == list(range(103))
+
+
+def test_unreadable_earlier_export_is_left_alone(tmp_path):
+    path, _ = export(tmp_path, replies(3))
+    path.write_text("something else")
+    with pytest.raises(ValueError, match="Move it away"):
+        export(tmp_path, replies(3))
+    assert path.read_text() == "something else"
+
+
+def test_odd_folder_names_survive_an_export(tmp_path):
+    odd = imports.history_logs._project("/work/line\nbreak\t" + "x" * 500)
+    path, _ = export(tmp_path, [Reply(NOW - 60, "m", "s", odd, id="a" * 16)])
+    parsed = merge.parse(path.read_bytes(), "")
+    assert parsed.unreadable == 0 and parsed.replies[0].project == odd and "\n" not in odd
 
 
 # --- folder ----------------------------------------------------------------------------------------
@@ -139,6 +174,34 @@ def test_bad_files_are_reported_and_the_rest_still_counts(tmp_path):
     assert [p.name for p in f.problems] == ["secret.csv", "weekly.csv"] and "replies.csv" in f.problems[1].error
 
 
+def test_one_broken_link_never_hides_the_rest(tmp_path):
+    export(tmp_path, replies(4))
+    (tmp_path / "loop.csv").symlink_to("loop.csv")
+    (tmp_path / "gone.csv").symlink_to("nowhere.csv")
+    (tmp_path / "._claude-usage_laptop.csv").write_bytes(b"\x00\x05\x16\x07")
+    f = imports.Folder(tmp_path, "mac")
+    f.refresh()
+    assert ids(f.replies) == [0, 1, 2, 3] and [p.name for p in f.problems] == ["gone.csv", "loop.csv"]
+
+
+def test_unreadable_file_is_tried_again(tmp_path):
+    path, _ = export(tmp_path, replies(4))
+    path.chmod(0)
+    f = imports.Folder(tmp_path, "mac")
+    f.refresh()
+    assert f.replies == [] and f.problems[0].error == "can't read this file"
+    path.chmod(0o600)
+    f.refresh()
+    assert ids(f.replies) == [0, 1, 2, 3] and f.problems == []
+
+
+def test_data_folder_that_is_a_file_is_reported(tmp_path):
+    (tmp_path / "file").write_text("")
+    f = imports.Folder(tmp_path / "file", "mac")
+    f.refresh()
+    assert [p.name for p in f.problems] == ["data folder"]
+
+
 # --- uploads ---------------------------------------------------------------------------------------
 
 def upload(found, name="laptop"):
@@ -155,6 +218,33 @@ def test_upload_is_kept_once(tmp_path):
     assert (again.new, again.known) == (0, 5) and len(os.listdir(tmp_path / "data")) == 1
     [saved] = (tmp_path / "data").iterdir()
     assert saved.name.startswith("import_laptop_") and stat.S_IMODE(saved.stat().st_mode) == 0o600
+
+
+def test_upload_known_only_from_the_logs_is_kept(tmp_path):
+    f = imports.Folder(tmp_path, "mac")
+    r = f.add("replies.csv", upload(replies(3)), known={r.id for r in replies(3)})
+    f.refresh()
+    assert (r.new, r.known) == (0, 3) and len(f.replies) == 3    # still there once the logs are deleted
+
+
+def test_upload_with_fuller_counts_is_kept_and_only_what_is_missing(tmp_path):
+    f = imports.Folder(tmp_path, "mac")
+    f.add("a.csv", upload(replies(5)), known=set())
+    f.refresh()
+    full = [dataclasses.replace(r, output=1000) if i == 2 else r for i, r in enumerate(replies(6))]
+    f.add("b.csv", upload(full), known=set())
+    f.refresh()
+    assert sum(r.output for r in f.replies) == 5 * 10 + 1000
+    assert sorted(p.read_text().count("\n") - 1 for p in tmp_path.iterdir()) == [2, 5]
+
+
+def test_upload_that_grows_when_saved_is_split(tmp_path, monkeypatch):
+    data = upload(replies(60)).replace(b"\r\n", b"\n")
+    monkeypatch.setattr(merge, "MAX_BYTES", len(data))
+    f = imports.Folder(tmp_path, "mac")
+    assert f.add("a.csv", data, known=set()).new == 60
+    f.refresh()
+    assert f.problems == [] and len(f.replies) == 60
 
 
 def test_upload_name_cannot_leave_the_folder(tmp_path):

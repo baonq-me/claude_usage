@@ -18,7 +18,7 @@
   - `merge.py`: parses exported CSV files and combines machines without counting a reply twice; pure
   - `shapes.py`: plain data classes shared by the forecast, log reader, console and web page
   - `views.py`: htop / compact / line layouts (pure), in-memory history, F2 cycle, key and mouse actions
-  - `web.py`: the local dashboard server for `serve` (127.0.0.1, GET only, Host check)
+  - `web.py`: the local dashboard server for `serve` (127.0.0.1; pages and CSV files, plus the protected import form)
   - `web_page.py`: the dashboard page (HTML and SVG as a string), works without JavaScript; pure
   - `tui.py`: stdlib terminal engine after htop (no curses): key and SGR mouse decoder, scroll panel, function bar, diff screen, terminal restore
   - `__main__.py`: the CLI (sign in, then console or `--once`)

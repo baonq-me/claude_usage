@@ -314,3 +314,10 @@ def test_method_option(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cli.main([])
     assert "invalid method 'nonsense'" in capsys.readouterr().err
+
+
+def test_estimates_ignore_habits_older_than_the_console_reads():
+    old, new = (shapes.Reply(NOW - d * 86400, "claude-opus-5-5", "s", "p", output=10) for d in (90, 1))
+    feed = alerts.LogFeed(Reader([old, new]), days=3650)
+    feed.refresh()
+    assert len(feed.replies) == 2 and feed.volume().first == new.at
