@@ -22,39 +22,62 @@ class LogFeed:
     def __init__(self, reader=None, days: float = LOG_DAYS):
         self.reader = reader or history_logs.LogReader()
         self.days = days
-        self.replies: list[shapes.Reply] | None = None  # None until the first read is done
         self.error: str | None = None
-        self._volumes: dict[str | None, forecast.Volume] = {}
+        self.started = self.finished = 0  # number of refreshes
+        # Replies and the volumes made from them are swapped together, so they always match.
+        self._data: tuple[list[shapes.Reply] | None, dict[str | None, forecast.Volume]] = (None, {})
         self._thread: threading.Thread | None = None
+
+    @property
+    def replies(self) -> list[shapes.Reply] | None:
+        """All recent replies, or None until the first read is done."""
+        return self._data[0]
 
     def refresh(self) -> None:
         """Read what is new, now. Never raises."""
+        self.started += 1
+        self._read()
+
+    def _read(self) -> None:
         try:
             replies = self.reader.refresh(time.time() - self.days * shapes.DAY)
             error = self.reader.error
         except Exception as e:  # noqa: BLE001 - the logs are optional; they must not stop the console
             replies, error = self.replies or [], f"can't read the logs ({type(e).__name__})"
-        self._volumes = {}
-        self.replies, self.error = replies, error
+        self._data, self.error = (replies, {}), error
+        self.finished += 1
+
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
 
     def start(self) -> None:
         """Refresh in the background, unless a refresh is still running."""
-        if self._thread is None or not self._thread.is_alive():
-            self._thread = threading.Thread(target=self.refresh, daemon=True)
+        if not self.running():
+            self.started += 1
+            self._thread = threading.Thread(target=self._read, daemon=True)
             self._thread.start()
+
+    def wait(self) -> None:
+        if self._thread is not None:
+            self._thread.join()
 
     def volume(self, model: str | None = None) -> forecast.Volume | None:
         """Token volume for all models or one, or None when there is nothing to work with."""
-        if not self.replies:
+        replies, volumes = self._data
+        if not replies:
             return None
-        volumes = self._volumes  # refresh() swaps in a new dict, so this one stays consistent
         if model not in volumes:
-            volumes[model] = forecast.Volume(self.replies, model)
+            volumes[model] = forecast.Volume(replies, model)
         return volumes[model]
 
 
 class Forecaster:
-    """Keeps readings and alert state across updates."""
+    """Keeps readings and alert state across updates.
+
+    Call update() after every successful usage update and settle() often (each screen tick).
+    The log methods compare % used with tokens, so both must be from the same moment: their
+    check waits until the logs have been read again after the update.
+    """
 
     def __init__(self, method: str = "pace", feed: LogFeed | None = None):
         self.method = method
@@ -63,6 +86,9 @@ class Forecaster:
         self.tracker = forecast.AlertTracker()
         self.alerts: list[tuple[str, float]] = []
         self.reasons: dict[str, str] = {}  # window label -> why it has no estimate
+        self.table: dict[str, dict[str, shapes.Estimate]] = {}  # every method's answer (only with a feed)
+        self._latest: tuple[dict, float] | None = None  # the update still to be judged with the logs
+        self._need = 0  # the log refresh it waits for
 
     def estimates(self, method: str, summary: dict | None, now: float) -> dict[str, shapes.Estimate]:
         """One method's answer for every running window."""
@@ -73,14 +99,45 @@ class Forecaster:
         return out
 
     def update(self, summary: dict | None, now: float) -> list[tuple[str, float]]:
-        """Call once per successful update. Returns the windows to alert about and when."""
+        """Take one successful update. Returns the windows to alert about and when."""
+        for key in self.samples.record(summary, now):  # a new window: the old one's alert is over
+            self.tracker.forget(key)
+        self.alerts = [(k, at) for k, at in self.alerts
+                       if k in self.tracker.alerting and (summary or {}).get(k, {}).get("used", 0) < 100]
         if self.feed:
+            self._need = self.feed.started + 1  # a refresh already running may have missed the newest replies
+            self._latest = (summary, now)
             self.feed.start()
-        self.samples.record(summary, now)
+            self.table["pace"] = self.estimates("pace", summary, now)
+            if self.feed.replies is None or len(self.table) < len(shapes.METHODS):
+                self.table.update({m: self.estimates(m, summary, now) for m in shapes.METHODS if needs_logs(m)})
+        if not needs_logs(self.method):
+            self._judge(summary, now)
+        return self.alerts
+
+    def settle(self) -> None:
+        """Finish the latest update once the logs have caught up with it. Cheap when there is nothing to do."""
+        if self._latest is None:
+            return
+        if self.feed.finished < self._need:
+            self.feed.start()
+            return
+        summary, now = self._latest
+        self._latest = None
+        self.table.update({m: self.estimates(m, summary, now) for m in shapes.METHODS if needs_logs(m)})
+        if needs_logs(self.method):
+            self._judge(summary, now)
+
+    def finish(self) -> None:
+        """Wait for the logs and settle (for callers without a screen to keep alive)."""
+        while self._latest is not None:
+            self.feed.wait()
+            self.settle()
+
+    def _judge(self, summary: dict | None, now: float) -> None:
         found = self.estimates(self.method, summary, now)
         self.alerts = self.tracker.update(found, now)
         self.reasons = {summary[k].get("label") or k: e.reason for k, e in found.items() if e.reason}
-        return self.alerts
 
 
 def once(method: str, summary: dict, now: float) -> list[tuple[str, float]]:

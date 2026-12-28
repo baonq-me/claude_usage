@@ -25,6 +25,7 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | `CLAUDE_USAGE_WHEEL_ROWS` | `3` | History rows scrolled per mouse-wheel notch. htop uses 10, but this panel is shorter |
 | `CLAUDE_USAGE_SHOW_EMAIL` | `0` | `1` shows the full email in the console header instead of `a•••@example.com`. Same as `--show-email` |
 | `CLAUDE_USAGE_METHOD` | `pace` | How early-limit alerts are estimated: `pace`, `routine`, `odds` or `all`. Same as `--method`. See [console.md](console.md#early-limit-alerts) |
+| `CLAUDE_USAGE_PORT` | `8765` | Port of the web dashboard (`serve`). Same as `--port`. The address is always `127.0.0.1` |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting. Its local logs are read from `projects/` in this folder, never by `pace` in the console |
 | `NO_COLOR` | unset | Any value turns console colours off |
 

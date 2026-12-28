@@ -18,6 +18,7 @@ from .shapes import Reply
 NO_LOGS = "no Claude Code logs found"
 UNKNOWN = "unknown"
 SYNTHETIC = "<synthetic>"   # lines Claude Code writes itself, no model was called
+HOMES = re.compile(r"(?:/Users|/home|/export/home|[A-Za-z]:[\\/]Users)[\\/][^\\/]+[\\/]*", re.IGNORECASE)
 _BUFFER = 1 << 20
 _TAIL = 64                  # bytes before the offset that must be unchanged to read on from there
 
@@ -170,7 +171,7 @@ def _count(value) -> int | None:
     """A token count; missing or null is 0, anything but a whole number >= 0 is None (damaged)."""
     if value is None:
         return 0
-    return value if type(value) is int and value >= 0 else None
+    return value if type(value) is int and 0 <= value < 10 ** 12 else None
 
 
 def _time(value) -> float | None:
@@ -191,8 +192,10 @@ def _text(value) -> str:
 
 
 def _project(cwd) -> str:
-    """The last folder name only, never the full path."""
+    """The last folder name only, never the full path. A home folder is named after its user: "home"."""
     if not isinstance(cwd, str):
         return UNKNOWN
-    parts = cwd.split("/") if cwd.startswith("/") else re.split(r"[\\/]", cwd)
-    return _text(next((p for p in reversed(parts) if p), None))
+    parts = [p for p in (cwd.split("/") if cwd.startswith("/") else re.split(r"[\\/]", cwd)) if p]
+    if HOMES.fullmatch(cwd) or cwd.rstrip("/\\") == str(Path.home()):
+        return "home"
+    return _text(parts[-1] if parts else None)

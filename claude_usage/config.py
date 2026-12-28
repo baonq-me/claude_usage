@@ -46,6 +46,8 @@ WHEEL_ROWS = max(1, int(os.environ.get("CLAUDE_USAGE_WHEEL_ROWS", "3")))  # hist
 # Early-limit alerts: how to judge whether a limit will be reached before it resets.
 # pace (live readings only) | routine | odds | all (two must agree); all but pace read local logs.
 METHOD = os.environ.get("CLAUDE_USAGE_METHOD", "pace").strip().lower() or "pace"
+# Local web dashboard (`serve`). It always binds to 127.0.0.1; only the port can be changed.
+PORT = int(os.environ.get("CLAUDE_USAGE_PORT", "8765"))
 SHOW_EMAIL = os.environ.get("CLAUDE_USAGE_SHOW_EMAIL", "0").strip().lower() in ("1", "true", "yes", "on")  # else masked
 
 # Network resilience. Short timeouts keep a poor link from stalling the app; transient

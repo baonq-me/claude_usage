@@ -1,5 +1,6 @@
 """Fetch and summarize usage from /api/oauth/usage."""
 import datetime as dt
+import math
 import re
 
 from . import config, net, oauth
@@ -51,7 +52,7 @@ def _iso(value) -> str | None:
         if not value:
             return None
         if not value.lstrip("-").replace(".", "", 1).isdigit():
-            return value  # ISO (or something else; the views show "?" if it won't parse)
+            return value if _plausible(value) else "invalid"  # the views show "?" for text that won't parse
         value = float(value)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         if value > 1e11:
@@ -63,8 +64,18 @@ def _iso(value) -> str | None:
     return None
 
 
+def _plausible(text: str) -> bool:
+    """False for a date no screen could show (year 1 or 9999). Text that isn't a date passes."""
+    try:
+        return 2000 <= dt.datetime.fromisoformat(text.replace("Z", "+00:00")).year < 2200
+    except ValueError:
+        return True
+
+
 def _number(value) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not abs(value) < 1e15:  # NaN fails too
+        return None
+    return float(value)
 
 
 def _wanted(name: str, allow: list[str]) -> bool:
@@ -119,7 +130,10 @@ def summarize(raw: dict) -> dict:
         w = raw.get(key) or {}
         if key == "five_hour" and w.get("utilization") is None and w.get("resets_at") is None:
             continue  # no 5-hour limit; a window that just hasn't started has a utilization of 0
-        out[key] = _entry(float(w.get("utilization") or 0), _iso(w.get("resets_at")), label)
+        used = float(w.get("utilization") or 0)
+        if not math.isfinite(used):
+            raise ValueError(f"unusable {key} utilization in the usage response")
+        out[key] = _entry(used, _iso(w.get("resets_at")), label)
     out.update(model_limits(raw))
     return out
 

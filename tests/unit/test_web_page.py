@@ -370,3 +370,11 @@ def test_heatmap():
 def test_projects_beyond_the_top_are_summed():
     p = page(data(report=report(projects=[(f"p{i}", 1000) for i in range(9)])))
     assert "p5" in p.text and "p6" not in p.text and "3 more: 3.0k" in p.text
+
+
+def test_clock_names_the_day_unless_it_is_obvious():
+    now = dt.datetime(2026, 12, 28, 15, 14).timestamp()
+    for hours, text in ((2, "17:14"), (8, "23:14"), (20.75, "Tue 11:59"), (-14, "01:14"), (-20, "Sun 19:14")):
+        assert web_page._clock(now + hours * 3600, now) == text
+    late = dt.datetime(2026, 12, 28, 22, 16).timestamp()
+    assert web_page._clock(late + 2 * 3600, late) == "00:16"
