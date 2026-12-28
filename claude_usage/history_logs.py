@@ -177,7 +177,7 @@ def _time(value) -> float | None:
     if not isinstance(value, str):
         return None
     try:
-        when = dt.datetime.fromisoformat(value)
+        when = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))  # Python 3.10 can't read "Z"
         return (when if when.tzinfo else when.replace(tzinfo=dt.timezone.utc)).timestamp()
     except (ValueError, OverflowError):
         return None
