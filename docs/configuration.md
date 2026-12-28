@@ -24,6 +24,8 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | `CLAUDE_USAGE_MOUSE` | `1` | `0` leaves the mouse alone (normal text selection, no wheel scrolling or clicks). Same as `--no-mouse` |
 | `CLAUDE_USAGE_WHEEL_ROWS` | `3` | History rows scrolled per mouse-wheel notch. htop uses 10, but this panel is shorter |
 | `CLAUDE_USAGE_SHOW_EMAIL` | `0` | `1` shows the full email in the console header instead of `a•••@example.com`. Same as `--show-email` |
+| `CLAUDE_USAGE_METHOD` | `pace` | How early-limit alerts are estimated: `pace`, `routine`, `odds` or `all`. Same as `--method`. See [console.md](console.md#early-limit-alerts) |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting. Its local logs are read from `projects/` in this folder, never by `pace` in the console |
 | `NO_COLOR` | unset | Any value turns console colours off |
 
 There is no setting for where tokens are stored, because they are never stored. They live in memory only.

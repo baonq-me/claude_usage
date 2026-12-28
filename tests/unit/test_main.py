@@ -90,7 +90,7 @@ def test_main_console_mode(monkeypatch):
     run = mock.Mock(return_value=0)
     monkeypatch.setattr(cli.console, "run", run)
     assert cli.main(["--interval", "7"]) == 0
-    run.assert_called_once_with(7, layout="htop", mouse=True, show_email=False)
+    run.assert_called_once_with(7, layout="htop", mouse=True, show_email=False, method="pace")
 
 
 @pytest.mark.parametrize("args, layout, mouse", [(["--layout", "compact"], "compact", True),
@@ -103,7 +103,7 @@ def test_main_layout_and_mouse_flags(monkeypatch, args, layout, mouse):
     run = mock.Mock(return_value=0)
     monkeypatch.setattr(cli.console, "run", run)
     assert cli.main(args) == 0
-    run.assert_called_once_with(cli.config.POLL_INTERVAL_S, layout=layout, mouse=mouse, show_email=False)
+    run.assert_called_once_with(cli.config.POLL_INTERVAL_S, layout=layout, mouse=mouse, show_email=False, method="pace")
 
 
 def test_main_rejects_unknown_layout(capsys):

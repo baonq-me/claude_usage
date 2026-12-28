@@ -10,6 +10,7 @@
   - `usage.py`: fetches and summarizes usage (5-hour, 7-day, and per-model weekly limits such as Fable from `limits[]`)
   - `store.py`: in-memory secret store (never writes to disk)
   - `console.py`: update loop (Poller, background fetch) driving the live view; one line per update without a terminal
+  - `alerts.py`: joins readings, method and logs into the alerts shown by the console and the web page
   - `forecast.py`: early-limit estimates (pace, routine, odds, all) and steady alerts; pure
   - `history_logs.py`: read-only, incremental reader of Claude Code's local logs (token counts only)
   - `report.py`: weekly totals, filters and CSV exports from the logs; pure
