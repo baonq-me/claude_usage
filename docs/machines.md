@@ -7,18 +7,18 @@ Claude Code's logs stay on the machine where it ran. This is how to see all your
 1. On each other machine: `python -m claude_usage export --machine laptop`. No sign-in is needed. It prints where the file is.
 2. Bring the file to your main machine, then either:
    - put it in `~/.claude_usage`, or
-   - open the dashboard (`python -m claude_usage serve`) and use **Import** in the Machines card. Rows that aren't in `~/.claude_usage` yet are saved there, so they are still there after a restart, also when the logs they came from are gone.
+   - open the dashboard (`http://127.0.0.1:8765` while `python -m claude_usage` runs) and use **Import** in the Machines card. Rows that aren't in `~/.claude_usage` yet are saved there, so they are still there after a restart, also when the logs they came from are gone.
 3. Export again whenever you want newer numbers. Each machine has one file, `claude-usage_<name>.csv`. A new export extends it and never removes anything from it.
 
 **Without copying files:** point every machine at the same synced folder, e.g. `--data-dir ~/Dropbox/claude-usage` or `CLAUDE_USAGE_DATA_DIR`. New files show up in a running dashboard within seconds.
 
 | Option | For | What it does |
 |---|---|---|
-| `--data-dir FOLDER` (or `--out FOLDER`) | `serve`, `export` | Folder for the files of all machines (default `~/.claude_usage`) |
-| `--machine NAME` | `serve`, `export` | This computer's name in exports. The default is `machine-` and a short code, because computer names often contain a person's name |
+| `--data-dir FOLDER` (or `--out FOLDER`) | dashboard, `export` | Folder for the files of all machines (default `~/.claude_usage`) |
+| `--machine NAME` | dashboard, `export` | This computer's name in exports. The default is `machine-` and a short code, because computer names often contain a person's name |
 | `--weeks N` | `export` | Only the last N full weeks and the current one. The default is everything |
 
-- Use the same `--machine` for `serve` and `export` on one computer (or set `CLAUDE_USAGE_MACHINE`). Then its own old exports count as "this computer".
+- Use the same `--machine` for the dashboard and `export` on one computer (or set `CLAUDE_USAGE_MACHINE`). Then its own old exports count as "this computer".
 - An export also keeps your history: Claude Code deletes old logs, but the file keeps their replies.
 - An export too large for one file is split into `.part2.csv` and so on. Copy them all.
 

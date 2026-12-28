@@ -252,6 +252,7 @@ def test_a_page_that_cannot_be_made_says_so(server, monkeypatch):
 
 
 def test_page_reloads_quickly_only_while_waiting(server, board):
+    board.caster.finish()
     assert "},60000);" in ask(server)[1]
     board.feed._data = (None, {})
     assert "},3000);" in ask(server)[1]
@@ -525,3 +526,40 @@ def test_busy_port_fails_before_the_sign_in(tmp_path):
         r = subprocess.run([sys.executable, "-m", "claude_usage", "serve", "--port", str(s.getsockname()[1])], cwd=tmp_path,
                            env={**os.environ, "PYTHONPATH": str(REPO)}, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
     assert r.returncode == 1 and "can't use port" in r.stderr and "--port" in r.stderr and "authorize" not in r.stdout
+
+
+def test_lazy_dashboard_reads_nothing_until_a_page_is_asked_for(tmp_path):
+    write_logs(tmp_path)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "l.csv").write_bytes(laptop_file())
+    board = web.Dashboard(300, "pace", feed=alerts.LogFeed(history_logs.LogReader(tmp_path / "projects")), lazy=True,
+                          folder=imports.Folder(tmp_path / "data", "mac"))
+    summary = {"seven_day": {"used": 5.0, "left": 95.0, "resets_at": None, "label": "7-day"}}
+    board.caster.update(summary, time.time())
+    board.caster.settle()
+    assert board.feed.started == 0 and board.folder.replies == []
+    srv = web.Server(0, board)
+    with web.beside_console(srv):
+        assert ask(srv, "/favicon.ico")[0].status == 404 and ask(srv, "/", host="evil.example")[0].status == 403
+        assert board.feed.started == 0
+        assert ask(srv)[0].status == 200
+        end = time.monotonic() + 5
+        while not (board.feed.replies and board.folder.replies) and time.monotonic() < end:
+            time.sleep(0.02)
+        board.caster.settle()
+        assert board.feed.replies and board.folder.replies and set(board.caster.table) == set(shapes.METHODS)
+
+
+def test_page_reloads_soon_until_the_log_estimates_are_there(server, board):
+    board.caster.finish()
+    board.feed.start = lambda: None                 # the next log read takes a while
+    board.caster.update(board.poller.summary, time.time())
+    assert board.report(8) is not None and "},3000);" in ask(server)[1]
+    board.feed.refresh()
+    board.caster.settle()
+    assert "},60000);" in ask(server)[1]
+
+
+def test_lazy_dashboard_reads_the_logs_for_a_method_that_needs_them(tmp_path):
+    feed = alerts.LogFeed(history_logs.LogReader(tmp_path))
+    assert not web.Dashboard(300, "odds", feed=feed, lazy=True, folder=imports.Folder(tmp_path, "mac")).feed.asleep

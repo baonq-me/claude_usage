@@ -5,18 +5,22 @@ pre-filled history: SGR mouse wheel and keys scroll the history, a click on `F10
 `F2`/`l`/a click on `F2Layout` cycles htop → compact → line, resize redraws, help opens and
 closes, `--no-mouse`, and the terminal is restored after `q` and SIGTERM. The account
 (masked email) sits beside the bars at 110 columns and moves below them after a resize to
-60.
+60. With the web dashboard beside it: same numbers with one request per update, `r` at most
+once in 3 seconds, logs read only once the page is opened, busy port, `--no-web`, and the
+port is free after `q` and SIGTERM.
 
 The child process runs console.run() with a fake fetch (no network, no sign-in) and a history
 pre-filled with 40 rows, so there is something to scroll. Input is written to the pty master
 as the exact bytes a terminal sends (SGR mouse reports, F-key escapes).
 """
 import fcntl
+import http.client
 import os
 import pty
 import re
 import select
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -49,18 +53,35 @@ class Prefilled(views.History):
             self.record(1_700_000_000 + i, {{"five_hour": dict(SUMMARY["five_hour"], used=139.0 - i)}}, None)
 
 views.History = Prefilled
-sys.exit(console.run(300, layout={layout!r}, mouse={mouse!r}))
+{run}
+"""
+CONSOLE = "sys.exit(console.run(300, layout={layout!r}, mouse={mouse!r}))"
+# The whole program without the sign-in. Every usage request raises the 5-hour number by one.
+PROGRAM = """
+from claude_usage import __main__ as cli, history_logs
+requests, log_reads = [], []
+def fetch():
+    requests.append(1)
+    return dict(SUMMARY, five_hour=dict(SUMMARY["five_hour"], used=20.0 + len(requests))), None
+console._fetch = fetch
+real = history_logs.LogReader.refresh
+history_logs.LogReader.refresh = lambda self, since: log_reads.append(1) or real(self, since)
+cli.login = lambda: None
+code = cli.main({argv!r})
+print("requests", len(requests), "log reads", min(1, len(log_reads)))
+sys.exit(code)
 """
 
 
 class App:
-    def __init__(self, tmp_path, cols=60, rows=20, layout="htop", mouse=True):
+    def __init__(self, tmp_path, cols=60, rows=20, layout="htop", mouse=True, argv=None):
         self.master, slave = pty.openpty()
         self.resize(cols, rows, signal_child=False)
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
-        env.update(NO_COLOR="1", TERM="xterm-256color")
+        env.update(NO_COLOR="1", TERM="xterm-256color", CLAUDE_CONFIG_DIR=str(tmp_path), CLAUDE_USAGE_DATA_DIR=str(tmp_path / "data"))
+        run = CONSOLE.format(layout=layout, mouse=mouse) if argv is None else PROGRAM.format(argv=argv)
         self.proc = subprocess.Popen(
-            [sys.executable, "-c", CHILD.format(repo=str(REPO), layout=layout, mouse=mouse)],
+            [sys.executable, "-c", CHILD.format(repo=str(REPO), run=run)],
             stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path, env=env, start_new_session=True)
         os.close(slave)
         self.raw = b""
@@ -286,3 +307,79 @@ def test_header_shows_account_beside_bars_then_stacks_when_narrow(app_factory):
     row1 = out[out.rfind(b"\x1b[1;1H"):]
     row1 = row1[:row1.find(b"\x1b[", 6)]
     assert b"5-hour [" in row1 and b"Account:" not in row1  # stacked below the bars now
+
+
+# --- the web dashboard beside the console ----------------------------------------------------------
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def page(port: int) -> str:
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        c.request("GET", "/")
+        return c.getresponse().read().decode()
+    finally:
+        c.close()
+
+
+def test_console_and_dashboard_run_together(app_factory):
+    port = free_port()
+    app = app_factory(cols=120, argv=["--port", str(port)])
+    app.wait_for(b"21.0%")
+    assert f"Web: http://127.0.0.1:{port}".encode() in app.raw
+    html = page(port)
+    assert "Claude usage" in html and re.search(r">21<", html) and "Alex" not in html and "example.com" not in html
+    app.send(b"r")                              # one update for both
+    app.wait_for(b"22.0%")
+    assert re.search(r">22<", page(port))
+    app.send(b"rrrrr")                          # at most one manual update in 3 seconds
+    app.pump(0.6)
+    app.send(b"q")
+    assert app.finish() == 0
+    assert b"requests 2 log reads 1" in app.raw and b"Traceback" not in app.raw
+    with pytest.raises(OSError):                # the port is free again
+        page(port)
+
+
+def test_logs_are_not_read_until_the_page_is_opened(app_factory):
+    app = app_factory(cols=120, argv=["--port", str(free_port())])
+    app.wait_for(b"21.0%")
+    app.pump(0.6)
+    app.send(b"q")
+    assert app.finish() == 0 and b"requests 1 log reads 0" in app.raw
+
+
+def test_busy_port_leaves_only_the_dashboard_out(app_factory):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        app = app_factory(cols=120, argv=["--port", str(port)])
+        app.wait_for(b"21.0%")
+        assert f"Web: off · port {port} is in use".encode() in app.raw
+        app.send(b"q")
+        assert app.finish() == 0
+
+
+def test_no_web_starts_no_server(app_factory):
+    port = free_port()
+    app = app_factory(cols=120, argv=["--no-web", "--port", str(port)])
+    app.wait_for(b"21.0%")
+    assert b"Web:" not in app.raw
+    with pytest.raises(OSError):
+        page(port)
+
+
+def test_sigterm_also_stops_the_dashboard(app_factory):
+    port = free_port()
+    app = app_factory(cols=120, argv=["--port", str(port)])
+    app.wait_for(b"21.0%")
+    app.proc.terminate()
+    app.finish()
+    assert b"Traceback" not in app.raw
+    with pytest.raises(OSError):
+        page(port)

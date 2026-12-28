@@ -1,7 +1,8 @@
 """Usage update schedule: backoff, recovery, rate-limit hold.
 
 Checks: Console schedule with a fake clock: backoff 15/30/60 s… up to the interval, last
-numbers kept, recovery, an hour-long outage, rate-limit hold (even `r` waits), background
+numbers kept, recovery, an hour-long outage, rate-limit hold (even `r` waits), manual
+updates at most once in 3 seconds, background
 worker never raises.
 """
 import pytest
@@ -164,3 +165,30 @@ def test_poller_cleans_error_text():
     p = console.Poller(300, fetch=scripted((None, "HTTP 502 <html>\n<body>bad\tgateway</body>")), clock=Clock())
     p.poll()
     assert p.error == "HTTP 502 <html> <body>bad gateway</body>"
+
+
+def test_manual_updates_at_most_every_three_seconds():
+    now = [1_800_000_000.0]
+    p = console.Poller(300, fetch=lambda: ({}, None), clock=lambda: now[0])
+    ran = 0
+    for _ in range(100):  # a key held down for 10 seconds, each update finished at once
+        p.update_now()
+        if p.due():
+            p.poll()
+            ran += 1
+        now[0] += 0.1
+    assert ran == 4  # at 0, 3, 6 and 9 seconds
+
+
+def test_manual_limit_does_not_delay_scheduled_updates_or_survive_a_clock_change():
+    now = [1_800_000_000.0]
+    p = console.Poller(2, fetch=lambda: ({}, None), clock=lambda: now[0])
+    p.update_now()
+    p.poll()
+    now[0] += 2
+    p.update_now()          # too soon, but the scheduled update is due anyway
+    assert p.due()
+    p.poll()
+    now[0] -= 3600          # the computer's clock was set back
+    p.update_now()
+    assert p.due()

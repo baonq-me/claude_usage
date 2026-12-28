@@ -1,6 +1,6 @@
 # claude_usage
 
-See how much of your Claude subscription limit is left, live in the terminal or in a local web dashboard.
+See how much of your Claude subscription limit is left, live in the terminal and in a local web dashboard.
 
 ![Sample console with the 5-hour, 7-day and Fable limits](docs/images/console.svg)
 
@@ -24,12 +24,12 @@ pip install -r requirements.txt
 
 | Command | What it does |
 |---|---|
-| `python -m claude_usage` | Live console, updated every 5 minutes |
+| `python -m claude_usage` | Live console, plus the web dashboard on `http://127.0.0.1:8765` |
 | `python -m claude_usage --once` | Print usage once and exit |
-| `python -m claude_usage serve` | Web dashboard on `127.0.0.1:8765`, for this computer only |
+| `python -m claude_usage serve` | Only the dashboard, opened in your browser |
 | `python -m claude_usage export` | Save this machine's token counts for another machine's dashboard |
 
-Open the link it prints, sign in, and paste the code back. `export` needs no sign-in.
+Open the link it prints, sign in, and paste the code back. `export` needs no sign-in. Add `--no-web` for the console alone.
 
 ```console
 $ python -m claude_usage --once
@@ -42,7 +42,7 @@ plan       Max 20x
 
 ## Dashboard
 
-Live limits, weekly tokens by model and project, [all your machines](docs/machines.md) in one place, and CSV downloads.
+Runs beside the console, for this computer only: live limits, weekly tokens by model and project, [all your machines](docs/machines.md), and CSV downloads.
 
 ![Sample dashboard with limits, weekly tokens, machines and projects](docs/images/dashboard.svg)
 

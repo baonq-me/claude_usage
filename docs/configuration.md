@@ -25,10 +25,11 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | `CLAUDE_USAGE_WHEEL_ROWS` | `3` | History rows scrolled per mouse-wheel notch. htop uses 10, but this panel is shorter |
 | `CLAUDE_USAGE_SHOW_EMAIL` | `0` | `1` shows the full email in the console header instead of `a•••@example.com`. Same as `--show-email` |
 | `CLAUDE_USAGE_METHOD` | `pace` | How early-limit alerts are estimated: `pace`, `routine`, `odds` or `all`. Same as `--method`. See [console.md](console.md#early-limit-alerts) |
-| `CLAUDE_USAGE_PORT` | `8765` | Port of the web dashboard (`serve`). Same as `--port`. The address is always `127.0.0.1` |
-| `CLAUDE_USAGE_DATA_DIR` | `~/.claude_usage` | Folder for the exports of all machines. `serve` reads it, `export` and the Import button write to it. Same as `--data-dir`. See [machines.md](machines.md) |
+| `CLAUDE_USAGE_WEB` | `1` | `0` runs the console without the web dashboard beside it. Same as `--no-web`. `serve` ignores it |
+| `CLAUDE_USAGE_PORT` | `8765` | Port of the web dashboard, beside the console or with `serve`. Same as `--port`. The address is always `127.0.0.1` |
+| `CLAUDE_USAGE_DATA_DIR` | `~/.claude_usage` | Folder for the exports of all machines. The dashboard reads it, `export` and the Import button write to it. Same as `--data-dir`. See [machines.md](machines.md) |
 | `CLAUDE_USAGE_MACHINE` | `machine-` and a short code | This computer's name in exports. Same as `--machine` |
-| `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting. Its local logs are read from `projects/` in this folder, never by `pace` in the console |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting. Its local logs are read from `projects/` in this folder. With `pace`, the console reads them only once the dashboard page is opened |
 | `NO_COLOR` | unset | Any value turns console colours off |
 
 There is no setting for where tokens are stored, because they are never stored. They live in memory only.

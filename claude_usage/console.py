@@ -53,6 +53,7 @@ class Poller:
         self.last_ok: float | None = None
         self.failures = 0
         self.next_at = 0.0
+        self.manual_at: float | None = None  # when the user last asked for an update
         self.held_until: float | None = None  # set after a 429: no request before this
         self.extra: dict | None = None  # latest extra_usage (overage spend), if the server reports it
         self.ok_count = 0
@@ -80,9 +81,13 @@ class Poller:
         self.apply(*self.fetch())
 
     def update_now(self) -> None:
-        """Update at once, unless a rate-limit hold is still running."""
-        if self.held_until is None or self.clock() >= self.held_until:
-            self.next_at = 0.0
+        """Update at once, unless a rate-limit hold is still running or the user asked a moment ago."""
+        now = self.clock()
+        if self.held_until is not None and now < self.held_until:
+            return
+        if self.manual_at is not None and 0 <= now - self.manual_at < config.MANUAL_REFRESH_S:
+            return
+        self.manual_at, self.next_at = now, 0.0
 
 
 def _fetch_profile() -> tuple:
@@ -219,19 +224,24 @@ MOUSE_OFF = "\x1b[?1006l\x1b[?1000l"
 
 def _state(poller: Poller, fetching: bool, tokens: dict | None, prof: "ProfilePoller | None" = None,
            started_at: float | None = None, show_email: bool = False,
-           caster: "alerts.Forecaster | None" = None) -> views.State:
+           caster: "alerts.Forecaster | None" = None, web: str | None = None) -> views.State:
     return views.State(summary=poller.summary, error=poller.error, last_ok=poller.last_ok,
                        next_at=poller.next_at, fetching=fetching, failures=poller.failures,
                        held=poller.held_until is not None, tokens=tokens, now=time.time(),
                        profile=prof.summary if prof else None, profile_error=prof.error if prof else None,
                        extra=poller.extra, ok_count=poller.ok_count, fail_count=poller.fail_count,
-                       started_at=started_at, show_email=show_email,
+                       started_at=started_at, show_email=show_email, web=web,
                        **(dict(alerts=caster.alerts, method=caster.method, reasons=caster.reasons) if caster else {}))
 
 
 def run(interval: int, layout: str | None = None, mouse: bool | None = None,
-        show_email: bool | None = None, method: str | None = None) -> int:
-    """Live view. With a terminal: full-screen htop-style TUI. Without: one log line per update."""
+        show_email: bool | None = None, method: str | None = None, board=None, web: str | None = None) -> int:
+    """Live view. With a terminal: full-screen htop-style TUI. Without: one log line per update.
+
+    board: a web.Dashboard served at the same time. The console then updates the dashboard's own
+    data, so both show the same numbers and there is one request per update. web: its address, or
+    why it is off.
+    """
     method = method or config.METHOD
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         try:
@@ -244,12 +254,12 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
     mouse = config.MOUSE if mouse is None else mouse
     show_email = config.SHOW_EMAIL if show_email is None else show_email
     started_at = time.time()
-    prof = ProfilePoller()
+    prof = board.prof if board else ProfilePoller()
     prof_worker: _Worker | None = None
     st = views.Style(enabled="NO_COLOR" not in os.environ)
-    poller = Poller(interval)
+    poller = board.poller if board else Poller(interval)
     history = views.History()
-    caster = alerts.Forecaster(method)
+    caster = board.caster if board else alerts.Forecaster(method)
     panel = tui.Panel()
     decoder = tui.Decoder()
     tokens = _login_status()
@@ -282,7 +292,7 @@ def run(interval: int, layout: str | None = None, mouse: bool | None = None,
                     term.resized = False
                     screen.invalidate()
                 width, height = term.size()
-                state = _state(poller, worker is not None, tokens, prof, started_at, show_email, caster)
+                state = _state(poller, worker is not None, tokens, prof, started_at, show_email, caster, web)
                 screen.draw(views.render(layout, state, history, panel, width, height, st, show_help),
                             width, height)
 
