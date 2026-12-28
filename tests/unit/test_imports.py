@@ -284,6 +284,12 @@ def test_export_command_needs_no_sign_in(tmp_path, monkeypatch, capsys):
     assert "3 replies as 'laptop'" in out and str(tmp_path / "out") in out
 
 
+def test_export_out_is_the_same_as_data_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(imports.history_logs, "LogReader", lambda: Reader(replies(3)))
+    assert cli.main(["export", "--machine", "laptop", "--out", str(tmp_path / "x")]) == 0
+    assert (tmp_path / "x" / "claude-usage_laptop.csv").exists()
+
+
 def test_export_command_errors(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(imports.history_logs, "LogReader", lambda: Reader([]))
     assert cli.main(["export", "--data-dir", str(tmp_path)]) == 1

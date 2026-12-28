@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
                         "all (two must agree) also read token counts from Claude Code's local logs (default %(default)s)")
     p.add_argument("--port", type=int, default=config.PORT, help="with serve: local port (default %(default)s)")
     p.add_argument("--no-browser", action="store_true", help="with serve: don't open the page in a browser")
-    p.add_argument("--data-dir", type=lambda s: Path(s).expanduser(), default=config.DATA_DIR, metavar="FOLDER",
+    p.add_argument("--data-dir", "--out", type=lambda s: Path(s).expanduser(), default=config.DATA_DIR, metavar="FOLDER",
                    help="with serve and export: folder for the files of all machines (default %(default)s)")
     p.add_argument("--machine", default=config.MACHINE, metavar="NAME",
                    help="with serve and export: this computer's name in exports (default: machine- and a short code)")

@@ -14,7 +14,7 @@ Claude Code's logs stay on the machine where it ran. This is how to see all your
 
 | Option | For | What it does |
 |---|---|---|
-| `--data-dir FOLDER` | `serve`, `export` | Folder for the files of all machines (default `~/.claude_usage`) |
+| `--data-dir FOLDER` (or `--out FOLDER`) | `serve`, `export` | Folder for the files of all machines (default `~/.claude_usage`) |
 | `--machine NAME` | `serve`, `export` | This computer's name in exports. The default is `machine-` and a short code, because computer names often contain a person's name |
 | `--weeks N` | `export` | Only the last N full weeks and the current one. The default is everything |
 
