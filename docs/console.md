@@ -119,7 +119,7 @@ Choose the method with `--method` or `CLAUDE_USAGE_METHOD`:
 | PgUp PgDn, Home End | | Scroll a page; newest or oldest |
 
 - **Mouse capture:** the mouse is captured with xterm's SGR mouse mode, so a plain drag doesn't select text. Shift-drag still does in most terminals. Use `--no-mouse` or `CLAUDE_USAGE_MOUSE=0` to never capture it.
-- **macOS notes:** if the wheel does nothing in Terminal.app, turn on View → Allow Mouse Reporting. On a laptop keyboard the F-keys usually need `Fn`; the letter keys `l`, `r`, `?` and `q` do the same jobs. `F9` (clear) has no letter key.
+- **macOS notes:** if the wheel does nothing in Terminal.app, turn on View → Allow Mouse Reporting. On a laptop keyboard the F-keys usually need `Fn`; the letter keys `s`, `r`, `?` and `q` do the same jobs. `F9` (clear) has no letter key.
 - **Error messages** are cleaned into one short line (no line breaks or escape codes), so a server's HTML error page can't break the screen.
 - **Full screen:** the console uses the terminal's alternate screen. When it exits by `q`, Ctrl-C, SIGTERM or an error, the terminal is put back as it was: mouse off, cursor shown, the previous screen back.
 

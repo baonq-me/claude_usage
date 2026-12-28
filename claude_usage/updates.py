@@ -36,6 +36,7 @@ from .shapes import DAY, HOUR, UpdateInfo
 CHECK_WAIT_S = 20.0         # most time for one answer from GitHub, retries included
 START_WAIT_S = 4.0          # the same at start: one attempt, so a missing network hardly delays it
 DOWNLOAD_WAIT_S = 60.0      # one wheel
+START_DOWNLOAD_WAIT_S = 10.0    # the same at start
 PIP_WAIT_S = 180.0
 TEST_WAIT_S = 30.0          # the start test
 STOP_WAIT_S = 10.0          # for pip to clean up after itself when it took too long
@@ -48,6 +49,7 @@ MARK = "CLAUDE_USAGE_RESTARTED"     # set for the restarted program: the version
 
 _VERSION = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})")
 _ADDRESS = re.compile(r"(https?)://([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?(/[!-\[\]-~]*)")   # no user name, no backslash
+_ELSEWHERE = ("python", "target", "prefix", "root")   # pip settings that install into another place
 _LOOPBACK = ("127.0.0.1", "localhost")
 
 _unsaved: dict | None = None    # the state, when its file can't be written
@@ -55,11 +57,14 @@ _was_restarted = False
 
 
 class UpdateError(Exception):
-    """Why there was no update, safe to display. `lasting`: trying this version again won't help."""
+    """Why there was no update, safe to display.
 
-    def __init__(self, message: str, lasting: bool = False):
+    `lasting`: trying again within the hour won't help. `bad`: the version was installed but doesn't start.
+    """
+
+    def __init__(self, message: str, lasting: bool = False, bad: bool = False):
         super().__init__(message)
-        self.lasting = lasting
+        self.lasting, self.bad = lasting, bad
 
 
 def _parts(version: object) -> tuple[int, ...] | None:
@@ -139,7 +144,7 @@ def _load() -> dict:
             found = None
     if not isinstance(found, dict):
         return {}
-    good = {name: _time(found.get(name)) for name in ("checked_at", "failed_at", "wait_from")}
+    good = {name: _time(found.get(name)) for name in ("checked_at", "failed_at", "wait_until")}
     good |= {name: found[name] for name in ("latest", "bad_version") if _parts(found.get(name))}
     good["notes"] = _notes(found["notes"]) if isinstance(found.get("notes"), list) else []
     good["error"] = _safe(found["error"], views.MESSAGE_MAX) if isinstance(found.get("error"), str) else None
@@ -297,10 +302,10 @@ def _allowed(url: str, first: str) -> bool:
         host == "github.com" or host.endswith(".githubusercontent.com"))
 
 
-def _download(url: str) -> bytes:
+def _download(url: str, wait: float) -> bytes:
     first = url
     for _ in range(MAX_REDIRECTS + 1):
-        r = _get(url, "application/octet-stream", WHEEL_MAX, DOWNLOAD_WAIT_S)
+        r = _get(url, "application/octet-stream", WHEEL_MAX, wait)
         if r.status_code == 200:
             if len(r.content) > WHEEL_MAX:
                 raise UpdateError("the download is too large", lasting=True)
@@ -346,7 +351,7 @@ def _fetch(version: str, folder: Path, wait: float) -> Path:
     digest = found[0].get("digest")
     if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
         raise UpdateError(f"release {version} has no SHA-256 to check the file with")
-    data = _download(url)
+    data = _download(url, START_DOWNLOAD_WAIT_S if wait <= START_WAIT_S else DOWNLOAD_WAIT_S)
     if type(found[0].get("size")) is int and len(data) < found[0]["size"]:
         raise UpdateError("the download was cut off")
     if hashlib.sha256(data).hexdigest() != digest[7:].lower():
@@ -365,8 +370,10 @@ def _run(args: list[str], wait: float, folder: Path, lock: int | None = None) ->
     It runs in its own session, so Ctrl-C in the terminal can't stop it half-way, and keeps the
     lock while it lives. PYTHON* variables and the user's folder can't bring in other modules.
     """
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON") and k != MARK}
-    env["PIP_USER"] = "0"   # change this installation or fail, never add a second one
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON") and k != MARK
+           and k.upper() not in {"PIP_" + name.upper() for name in (*_ELSEWHERE, "constraint", "requirement", "editable")}}
+    # change this installation or fail, whatever pip's own settings say; a variable beats pip.conf
+    env |= {"PIP_" + name: "0" for name in ("USER", "DRY_RUN", "REQUIRE_HASHES", "REQUIRE_VIRTUALENV", "NO_DEPS", "IGNORE_INSTALLED")}
     if os.name == "posix":
         own = {"start_new_session": True, "pass_fds": () if lock is None else (lock,)}
     else:
@@ -446,6 +453,16 @@ def _installed(folder: Path) -> str | None:
     return out.strip() if code == 0 else None
 
 
+def _check_pip(folder: Path) -> None:
+    """pip.conf can send an install elsewhere, and no option takes that back."""
+    code, out = _run(["-m", "pip", "config", "list", "--disable-pip-version-check"], TEST_WAIT_S, folder)
+    if code != 0:
+        raise UpdateError("pip doesn't work here", lasting=True)
+    for name in re.findall(r"^[^\s=]+\.([a-z-]+)=", out, re.MULTILINE):
+        if name in _ELSEWHERE:
+            raise UpdateError(f"pip is set up to install elsewhere ({name} in its settings)", lasting=True)
+
+
 def _pip(wheel: Path, folder: Path, lock: int, *options: str) -> bool:
     code, _ = _run(["-m", "pip", "install", "--no-input", "--disable-pip-version-check", "--no-cache-dir",
                        *options, str(wheel)], PIP_WAIT_S, folder, lock)
@@ -458,10 +475,12 @@ def _replace(new: Path, version: str, old: Path, folder: Path, lock: int) -> Non
     if done and _installed(folder) == version:
         return
     problem = f"{version} didn't start" if done else f"{version} couldn't be installed"
+    if _installed(folder) == __version__:
+        raise UpdateError(f"{version} couldn't be installed, {__version__} is unchanged", lasting=True)
     if _pip(old, folder, lock, "--force-reinstall", "--no-deps") and _installed(folder) == __version__:
-        raise UpdateError(f"{problem}, {__version__} was put back", lasting=True)
+        raise UpdateError(f"{problem}, {__version__} was put back", lasting=True, bad=done)
     repair = f"{shlex.quote(sys.executable)} -m pip install --force-reinstall --no-deps {_wheel_url(__version__)}"
-    raise UpdateError(f"{problem}, and putting {__version__} back failed. To repair it: {repair}", lasting=True)
+    raise UpdateError(f"{problem}, and putting {__version__} back failed. To repair it: {repair}", lasting=True, bad=done)
 
 
 def _install(info: UpdateInfo, now: float, wait: float) -> str:
@@ -479,6 +498,8 @@ def _install(info: UpdateInfo, now: float, wait: float) -> str:
                     return version
                 if found != __version__:
                     raise UpdateError(f"the installed copy doesn't start as {__version__}, so nothing was changed")
+                _check_pip(folder)
+                _save(wait_until=now + HOUR)    # already now, for when this is interrupted
                 try:
                     old = _fetch(__version__, folder, wait)
                 except UpdateError as e:
@@ -488,16 +509,17 @@ def _install(info: UpdateInfo, now: float, wait: float) -> str:
                 with _signals_wait():
                     try:
                         _replace(new, version, old, folder, lock)
-                    except UpdateError:
-                        _save(bad_version=version)  # here, because Ctrl-C may end the program next
+                    except UpdateError as e:
+                        if e.bad:
+                            _save(bad_version=version)  # here, because Ctrl-C may end the program next
                         raise
-                    _save(bad_version=None, wait_from=None)
+                    _save(bad_version=None, wait_until=None)
                 return version
         except OSError as e:
             error = UpdateError(f"a file can't be written ({type(e).__name__})")
         except UpdateError as e:
             error = e
-        _save(**{"bad_version": version} if error.lasting else {"wait_from": now})
+        _save(wait_until=now + (DAY if error.lasting else HOUR))
         raise error
 
 
@@ -534,7 +556,7 @@ def at_start(now: float, auto: bool, say=print) -> str | None:
     """Before the sign-in: check when due, install a newer version and return it, else None.
 
     Without `auto`, for copies that can't update themselves and in a restarted program it does
-    nothing. A version that failed is not tried again; after network trouble it waits an hour.
+    nothing. A version that didn't start is not tried again; after other trouble it waits an hour or a day.
     """
     if not auto or _was_restarted or MARK in os.environ or kind() != "package":
         return None
@@ -545,7 +567,8 @@ def at_start(now: float, auto: bool, say=print) -> str | None:
             _tell(say, f"No update check: {info.error}")
             return None
     state = _load()
-    if not info.newer or state.get("bad_version") == info.latest or _within(state.get("wait_from"), now, HOUR):
+    until = state.get("wait_until")     # more than a day ahead: the clock was set back
+    if not info.newer or state.get("bad_version") == info.latest or until is not None and now < until <= now + DAY:
         return None
     try:
         return _announced(info, now, say, START_WAIT_S, reason=True)

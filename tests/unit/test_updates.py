@@ -86,7 +86,7 @@ def web(monkeypatch):
 def machine(monkeypatch, web):
     """An installation that pip can change: `ran` has the calls, `broken` the versions that don't work."""
     class Fake:
-        version, ran, broken, pip_fails, on_pip = "1.0.0", [], set(), set(), staticmethod(lambda: None)
+        version, ran, broken, pip_fails, pip_config, on_pip = "1.0.0", [], set(), set(), "", staticmethod(lambda: None)
     fake = Fake()
     fake.ran = []
 
@@ -94,6 +94,8 @@ def machine(monkeypatch, web):
         fake.ran.append(args)
         if "--version" in args:
             return (1, "") if fake.version in fake.broken else (0, fake.version + "\n")
+        if "config" in args:
+            return 0, fake.pip_config
         fake.on_pip()
         target = os.path.basename(args[-1]).split("-")[1]
         assert os.path.exists(args[-1]) and os.path.dirname(args[-1]) == str(folder)
@@ -111,7 +113,7 @@ def machine(monkeypatch, web):
 
 
 def pip_runs(machine):
-    return [a for a in machine.ran if "pip" in a]
+    return [a for a in machine.ran if "install" in a]
 
 
 # --- versions and checks ---
@@ -463,3 +465,53 @@ def test_restart_fails_or_marker_is_odd(monkeypatch):
     assert updates.MARK not in os.environ
     monkeypatch.setenv(updates.MARK, "\x1b[2J")
     assert updates.restarted() is None
+
+
+# --- pip's own settings, and what is tried again ---
+
+@pytest.mark.parametrize("line", ["global.target='/x'", "install.prefix='/x'", ":env:.python='/x'", "user.root='/'"])
+def test_pip_set_up_for_another_place_changes_nothing(machine, line):
+    machine.pip_config = f"global.index-url='https://example.org/target='\n{line}\n"
+    with pytest.raises(updates.UpdateError, match="install elsewhere"):
+        updates.install(NEWER, NOW, lambda *a, **k: None)
+    assert pip_runs(machine) == [] and machine.version == "1.0.0"
+
+
+def test_pip_variables_that_change_the_target_are_dropped(monkeypatch):
+    monkeypatch.undo()
+    seen = {}
+
+    class Program:
+        returncode = 0
+
+        def __init__(self, args, env, **_):
+            seen.update(env)
+
+        def communicate(self, timeout):
+            return "", ""
+    monkeypatch.setattr(updates.subprocess, "Popen", Program)
+    for name in ("PYTHON", "TARGET", "PREFIX", "ROOT", "CONSTRAINT", "DRY_RUN", "REQUIRE_HASHES", "INDEX_URL", "PROXY"):
+        monkeypatch.setenv("PIP_" + name, "1")
+    updates._run(["x"], 1, None)
+    assert not {"PIP_PYTHON", "PIP_TARGET", "PIP_PREFIX", "PIP_ROOT", "PIP_CONSTRAINT"} & seen.keys()
+    assert seen["PIP_DRY_RUN"] == seen["PIP_REQUIRE_HASHES"] == seen["PIP_USER"] == "0"
+    assert seen["PIP_INDEX_URL"] == seen["PIP_PROXY"] == "1"
+
+
+def test_failed_pip_is_tried_again_the_next_day(machine, web, capsys):
+    machine.pip_fails = {"1.1.0"}
+    assert updates.at_start(NOW, True) is None and "1.0.0 is unchanged" in capsys.readouterr().out
+    machine.pip_fails = set()
+    assert updates.at_start(NOW + HOUR, True) is None
+    assert updates.at_start(NOW + DAY, True) == "1.1.0"
+
+
+def test_interrupted_download_rests_for_an_hour(machine, monkeypatch):
+    def stop(*a):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as m:
+        m.setattr(updates, "_fetch", stop)
+        with pytest.raises(KeyboardInterrupt):
+            updates.at_start(NOW, True)
+    assert updates.at_start(NOW + 60, True) is None
+    assert updates.at_start(NOW + HOUR, True) == "1.1.0"

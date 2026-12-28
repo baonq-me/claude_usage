@@ -437,3 +437,15 @@ def test_settings_that_cannot_be_saved_keep_setup_open(app_factory, tmp_path, mo
     app.wait_for(b"Show full email")
     app.send(b"\x1b[B\x1b[B \x1b[21~")
     app.wait_for(b"can't save the settings")
+
+
+def test_setup_leaves_an_interval_it_cannot_save_alone(app_factory, tmp_path, own_settings):
+    app = app_factory(cols=110, rows=24, argv=["--no-web", "--interval", "10"])
+    app.wait_for(b"example.com")
+    app.send(b"s")
+    app.wait_for(b"Show full email")
+    app.send(b"\x1b[B\x1b[B \x1b[21~")            # only the email changes
+    app.wait_for(b"alex@example.com")
+    app.pump(0.5)
+    waits = re.findall(rb"next (?:(\d+)m)?(\d+)s", ANSI.sub(b"", app.raw))
+    assert waits and all(m == b"" and int(s) <= 10 for m, s in waits) and saved(tmp_path) == {"show_email": True}

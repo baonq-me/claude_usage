@@ -526,6 +526,13 @@ def test_unusable_port_fails_before_the_sign_in(tmp_path):
     assert r.returncode == 1 and "can't use port" in r.stderr and "--port" in r.stderr and "authorize" not in r.stdout
 
 
+def test_opening_a_port_looks_no_name_up(monkeypatch):
+    monkeypatch.setattr(socket, "getfqdn", lambda *a: pytest.fail("a name lookup can take seconds"))
+    server = web.Server(0, None)
+    server.server_close()
+    assert server.server_port == server.server_address[1]
+
+
 def test_serve_says_when_it_picked_another_port(monkeypatch, capsys):
     monkeypatch.setattr(cli, "login", lambda: None)
     monkeypatch.setattr(cli.web, "serve", lambda server: None)

@@ -180,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--web", action=argparse.BooleanOptionalAction, default=None,
                    help="with --no-web: only the live console, without the web dashboard beside it")
     p.add_argument("--no-browser", action="store_true", help="with serve: don't open the page in a browser")
-    p.add_argument("--data-dir", "--out", type=lambda s: Path(s).expanduser(), metavar="FOLDER",
+    p.add_argument("--data-dir", "--out", type=settings.folder, metavar="FOLDER",
                    help="with the dashboard and export: folder for the files of all machines (default ~/.claude_usage)")
     p.add_argument("--machine", metavar="NAME",
                    help="with the dashboard and export: this computer's name in exports (default: machine- and a short code)")

@@ -309,9 +309,12 @@ def run(interval: int, mouse: bool | None = None,
     versions = Versions()
     versions.info = updates.known(time.time())
 
-    def apply(now_in_use: dict) -> None:
-        """Settings that change while the console runs."""
+    live: dict = {}  # what was running when Setup was opened; it may differ from what Setup can save
+
+    def apply(changes: dict) -> None:
+        """Settings that change while the console runs: what was running, plus these changes."""
         nonlocal show_email
+        now_in_use = {**live, **changes}
         show_email = now_in_use["show_email"]
         if now_in_use["interval"] != poller.interval:
             poller.set_interval(now_in_use["interval"])
@@ -359,19 +362,22 @@ def run(interval: int, mouse: bool | None = None,
                     if setup:
                         action = setup.handle(event, versions.info, width, height)
                         if action == "changed":
-                            apply(setup.values)
+                            apply(setup.changed)
                         elif action == "check":
                             versions.start()
                         elif action == "save":
                             try:
-                                if setup.changed:
-                                    settings.save(setup.changed)
+                                changes = setup.changed
+                                if changes.keys() & {"update_check", "update_auto"}:  # they depend on each other
+                                    changes |= {k: setup.values[k] for k in ("update_check", "update_auto")}
+                                if changes:
+                                    settings.save(changes)
                             except (OSError, ValueError) as e:
                                 setup.message = f"can't save the settings ({type(e).__name__})"
                                 continue
                             values = dict(setup.values)
                         elif action == "cancel":
-                            apply(values)
+                            apply({})
                         if action in ("save", "cancel"):
                             setup = None
                             screen.invalidate()
@@ -387,6 +393,7 @@ def run(interval: int, mouse: bool | None = None,
                         poller.update_now()
                     elif action == "setup":
                         news = versions.info.newer
+                        live = {"interval": poller.interval, "mouse": term.mouse, "show_email": show_email}
                         setup = setup_screen.Setup(dict(values), set_by or {}, start="Updates" if news else "Display")
                         screen.invalidate()
                     elif action == "help":
