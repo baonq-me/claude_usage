@@ -10,3 +10,4 @@ Reference documentation. The top-level `README.md` covers only what the tool is,
 | [machines.md](machines.md) | Usage from several machines: export, import, the data folder, how double counting is avoided |
 | [oauth.md](oauth.md) | The sign-in flow, client ID, scope, short link format, endpoints, in-memory tokens, when you must log in again |
 | [configuration.md](configuration.md) | Environment variables |
+| [images/](images/README.md) | Sample pictures for the top-level README, with made-up data |
