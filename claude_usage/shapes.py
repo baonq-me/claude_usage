@@ -4,17 +4,19 @@ Only plain data: no I/O and no logic beyond small helpers. Times are Unix second
 unless a field says otherwise.
 """
 import datetime as dt
+import hashlib
 from dataclasses import dataclass, field
 
 METHODS = ("pace", "routine", "odds")      # single estimation methods
 METHOD_CHOICES = METHODS + ("all",)        # "all": likely when at least two methods agree
 HOUR, DAY = 3600.0, 86400.0
 FIVE_HOURS, WEEK = 5 * HOUR, 7 * DAY
+LOCAL = "this computer"                    # machine name of replies from the local logs
 
 
 @dataclass(frozen=True)
 class Reply:
-    """One model reply from Claude Code's local logs. Token counts only, never message text."""
+    """One model reply, from the local logs or another machine's export. Never message text."""
     at: float
     model: str          # model id, e.g. "claude-opus-5-5"
     session: str
@@ -23,6 +25,36 @@ class Reply:
     output: int = 0
     cache_write: int = 0
     cache_read: int = 0
+    id: str = ""            # reply_id(): the same on every machine; "" = unknown, never deduplicated
+    machine: str = LOCAL
+
+
+def reply_id(message: str, request: str) -> str:
+    """A short one-way code for a reply, equal wherever its log line was copied to."""
+    return hashlib.sha256(f"{message}\n{request}".encode("utf-8", "replace")).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class Machine:
+    """One machine in the report."""
+    name: str               # LOCAL or the name given in its export
+    output: int             # output tokens in the range, after the model and project filters
+    last: float | None      # its newest reply in all its data, not only the range
+
+    @property
+    def live(self) -> bool:
+        return self.name == LOCAL
+
+
+@dataclass(frozen=True)
+class ImportResult:
+    """What happened to one imported file."""
+    name: str               # the machine in it, "3 machines", or the file name when it was refused
+    rows: int = 0           # readable rows
+    new: int = 0
+    known: int = 0          # already counted
+    unreadable: int = 0
+    error: str | None = None    # why the whole file was refused
 
 
 @dataclass(frozen=True)
@@ -89,6 +121,8 @@ class Report:
     project: str | None = None
     all_models: list[str] = field(default_factory=list)     # choices for the filters
     all_projects: list[str] = field(default_factory=list)
+    machines: list[Machine] = field(default_factory=list)   # LOCAL first, then by output; ignores the machine filter
+    machine: str | None = None          # active filter; None = all
 
 
 @dataclass(frozen=True)
@@ -105,3 +139,5 @@ class PageData:
     estimates: dict[str, dict[str, Estimate]] = field(default_factory=dict)  # method -> window key -> Estimate
     report: Report | None = None            # None while the logs are being read
     report_error: str | None = None         # e.g. "no Claude Code logs found"
+    imports: list[ImportResult] = field(default_factory=list)   # the latest import, or files that need attention
+    import_token: str = ""                  # goes into the import form; "" = no form

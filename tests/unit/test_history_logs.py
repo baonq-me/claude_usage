@@ -72,7 +72,8 @@ def log(tmp_path):
 def test_reads_all_fields(tmp_path, log):
     write(log, line())
     reader = LogReader(tmp_path)
-    assert reader.refresh(0) == [Reply(T0, "claude-opus-5-5", "s1", "demo", 1, 10, 3, 4)]
+    [r] = reader.refresh(0)
+    assert r == Reply(T0, "claude-opus-5-5", "s1", "demo", 1, 10, 3, 4, id=r.id, machine="this computer")
     assert reader.error is None
 
 
@@ -310,3 +311,11 @@ def test_home_folder_is_not_named_after_its_user(cwd, project):
 
 def test_absurd_token_counts_are_damaged_lines():
     assert history_logs._count(10 ** 400) is None and history_logs._count(10 ** 11) == 10 ** 11
+
+
+def test_reply_id_is_the_same_in_every_copy_and_reveals_nothing(tmp_path):
+    for name in ("mac", "laptop"):
+        write(tmp_path / name / "a.jsonl", line())
+    [mac], [laptop] = (LogReader(tmp_path / name).refresh(0) for name in ("mac", "laptop"))
+    assert mac.id == laptop.id and len(mac.id) == 16 and int(mac.id, 16) >= 0
+    assert history_logs.reply_id("a", "b") != history_logs.reply_id("ab", "") != history_logs.reply_id("a", "")

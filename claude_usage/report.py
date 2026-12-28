@@ -8,11 +8,12 @@ import io
 from collections import Counter
 from collections.abc import Iterable
 
-from .shapes import Reply, Report, Week
+from .shapes import LOCAL, Machine, Reply, Report, Week
 
 FAMILIES = ("Opus", "Fable", "Sonnet", "Haiku", "Mythos")
 OTHER = "Other"
 TOKEN_COLUMNS = ["input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens"]
+REPLY_COLUMNS = ["time", "model", "project", "session", *TOKEN_COLUMNS, "reply_id", "machine"]
 _FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 
 
@@ -33,10 +34,12 @@ def since(now: float, weeks: int) -> float:
     return _midnight(_this_monday(now) - dt.timedelta(weeks=weeks))
 
 
-def build(replies: Iterable[Reply], now: float, weeks: int = 8,
-          model: str | None = None, project: str | None = None) -> Report:
+def build(replies: Iterable[Reply], now: float, weeks: int = 8, model: str | None = None,
+          project: str | None = None, machine: str | None = None) -> Report:
+    replies = list(replies)
     everything = _in_range(replies, now, weeks)
-    chosen = _filter(everything, model, project)
+    all_machines = _filter(everything, model, project)
+    chosen = _filter(all_machines, machine=machine)
     starts = week_starts(now, weeks)
     per_week: list[list[Reply]] = [[] for _ in starts]
     heat = [[0] * 24 for _ in range(7)]
@@ -51,17 +54,28 @@ def build(replies: Iterable[Reply], now: float, weeks: int = 8,
         projects=_by_output(chosen, _project_of),
         heat=heat, model=model, project=project,
         all_models=[name for name, _ in _by_output(everything, _family_of)],
-        all_projects=[name for name, _ in _by_output(everything, _project_of)])
+        all_projects=[name for name, _ in _by_output(everything, _project_of)],
+        machines=_machines(replies, all_machines), machine=machine)
+
+
+def _machines(replies: list[Reply], chosen: list[Reply]) -> list[Machine]:
+    """Every machine that has any reply, even outside the range."""
+    last: dict[str, float] = {}
+    for r in replies:
+        last[r.machine] = max(r.at, last.get(r.machine, r.at))
+    output = dict(_by_output(chosen, lambda r: r.machine))
+    return sorted((Machine(name, output.get(name, 0), at) for name, at in last.items()),
+                  key=lambda m: (not m.live, -m.output, m.name))
 
 
 def weekly_csv(report: Report) -> str:
     return _totals_csv(((w, w.end) for w in report.weeks), [name for name, _ in report.models])
 
 
-def daily_csv(replies: Iterable[Reply], now: float, weeks: int = 8,
-              model: str | None = None, project: str | None = None) -> str:
+def daily_csv(replies: Iterable[Reply], now: float, weeks: int = 8, model: str | None = None,
+              project: str | None = None, machine: str | None = None) -> str:
     """Same columns as the weekly file, one row per day (start and end are that day)."""
-    chosen = _filter(_in_range(replies, now, weeks), model, project)
+    chosen = _filter(_in_range(replies, now, weeks), model, project, machine)
     first = _this_monday(now) - dt.timedelta(weeks=weeks)
     days: dict[dt.date, list[Reply]] = {first + dt.timedelta(days=n): [] for n in range(7 * weeks)}
     for r in chosen:
@@ -70,14 +84,19 @@ def daily_csv(replies: Iterable[Reply], now: float, weeks: int = 8,
                        [name for name, _ in _by_output(chosen, _family_of)])
 
 
-def replies_csv(replies: Iterable[Reply], now: float, weeks: int = 8,
-                model: str | None = None, project: str | None = None) -> str:
-    """One row per reply, oldest first."""
-    chosen = sorted(_filter(_in_range(replies, now, weeks), model, project), key=lambda r: r.at)
-    return _csv(["time", "model", "project", "session", *TOKEN_COLUMNS],
+def replies_csv(replies: Iterable[Reply], now: float, weeks: int = 8, model: str | None = None,
+                project: str | None = None, machine: str | None = None, own_name: str = LOCAL) -> str:
+    """One row per reply in the full weeks, oldest first."""
+    return rows_csv(_filter(_in_range(replies, now, weeks), model, project, machine), own_name)
+
+
+def rows_csv(replies: Iterable[Reply], own_name: str) -> str:
+    """The file other machines can import. own_name stands for this computer in it."""
+    return _csv(REPLY_COLUMNS,
                 ([dt.datetime.fromtimestamp(r.at, dt.timezone.utc).astimezone().isoformat(timespec="seconds"),
-                  r.model, r.project, r.session, r.input, r.output, r.cache_write, r.cache_read]
-                 for r in chosen))
+                  r.model, r.project, r.session, r.input, r.output, r.cache_write, r.cache_read,
+                  r.id, own_name if r.machine == LOCAL else r.machine]
+                 for r in sorted(replies, key=lambda r: (r.at, r.id))))
 
 
 def _this_monday(now: float) -> dt.date:
@@ -94,9 +113,10 @@ def _in_range(replies: Iterable[Reply], now: float, weeks: int) -> list[Reply]:
     return [r for r in replies if start <= r.at < end]
 
 
-def _filter(replies: list[Reply], model: str | None, project: str | None) -> list[Reply]:
+def _filter(replies: list[Reply], model: str | None = None, project: str | None = None,
+            machine: str | None = None) -> list[Reply]:
     return [r for r in replies if (model is None or family(r.model) == model)
-            and (project is None or r.project == project)]
+            and (project is None or r.project == project) and (machine is None or r.machine == machine)]
 
 
 def _family_of(r: Reply) -> str:
