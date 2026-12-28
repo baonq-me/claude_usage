@@ -14,10 +14,12 @@ import time
 from dataclasses import dataclass, field
 
 from . import config, profile, tui, usage
+from .shapes import UpdateInfo
 
 HISTORY_MAX = 288  # 24 h of 5-minute updates
 FUNCTION_BAR = tui.FunctionBar([
     ("F1", "Help  ", "help"),
+    ("F2", "Setup ", "setup"),
     ("F5", "Update", "update"),
     ("F9", "Clear ", "clear"),
     ("F10", "Quit  ", "quit"),
@@ -25,10 +27,10 @@ FUNCTION_BAR = tui.FunctionBar([
 HELP = [
     "claude_usage keys",
     " F1 ?       this help              wheel ↑ ↓   scroll history",
-    " F5 r       update now             ↑ ↓         scroll a row",
-    " F9         clear history          PgUp PgDn   scroll a page",
-    " F10 q      quit                   Home End    newest / oldest",
-    "                                   click       function bar",
+    " F2 s       setup                  ↑ ↓         scroll a row",
+    " F5 r       update now             PgUp PgDn   scroll a page",
+    " F9         clear history          Home End    newest / oldest",
+    " F10 q      quit                   click       function bar",
     " Shift-drag selects text while mouse mode is on · any key closes",
 ]
 
@@ -148,6 +150,8 @@ class State:
     started_at: float | None = None
     show_email: bool = False
     web: str | None = None             # the dashboard's address, or "off · why"; None = not started
+    version: UpdateInfo | None = None  # what is known about new versions of this tool
+    update_auto: bool = False          # it installs itself at the next start
     # early-limit alerts (alerts.Forecaster)
     alerts: list = field(default_factory=list)    # (window key, expected time), soonest first
     method: str = "pace"
@@ -315,6 +319,15 @@ def meter_updates(state: State, st: Style) -> str:
     return f"{counts} · {tail}"
 
 
+def meter_version(state: State, st: Style) -> str | None:
+    """Only when there is news."""
+    v = state.version
+    if v is None or not v.newer:
+        return None
+    then = "git pull" if v.kind == "git" else "installs at next start" if v.kind == "package" and state.update_auto else "see F2"
+    return f"{st.bold(clean_message(v.latest, 20))} · {then}"
+
+
 def meter_uptime(state: State, st: Style) -> str | None:
     return st.bold(short_span(state.now - state.started_at)) if state.started_at else None
 
@@ -325,7 +338,8 @@ def text_meters(state: State, st: Style, room: int | None = None) -> list[tuple[
     rows = [("Account", meter_account(state, st)), ("Plan", meter_plan(state, st)),
             ("Alert", st.red(alert) if alert else None),
             ("Extra usage", meter_extra(state, st)), ("Sign-in", meter_signin(state, st)),
-            ("Updates", meter_updates(state, st)), ("Web", state.web), ("Uptime", meter_uptime(state, st))]
+            ("Updates", meter_updates(state, st)), ("Web", state.web),
+            ("New version", meter_version(state, st)), ("Uptime", meter_uptime(state, st))]
     return [(label, value) for label, value in rows if value]
 
 
@@ -412,6 +426,7 @@ def render(state: State, history: History, panel: tui.Panel, width: int, height:
 
 KEY_ACTIONS = {
     "q": "quit", "f10": "quit",
+    "s": "setup", "f2": "setup",
     "r": "update", "f5": "update",
     "?": "help", "h": "help", "f1": "help",
     "f9": "clear",

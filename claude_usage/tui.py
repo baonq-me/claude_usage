@@ -44,7 +44,7 @@ import re
 import select
 import signal
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 ESC = "\x1b"
 RESET = "\x1b[0m"
@@ -59,8 +59,12 @@ _MAX_SEQ = 64  # an "escape sequence" longer than this is junk: drop it
 
 @dataclass(frozen=True)
 class Key:
-    """A key press. ``name`` is a lower-cased printable char or a key name such as "up" or "f10"."""
+    """A key press. ``name`` is a lower-cased printable char or a key name such as "up" or "f10".
+
+    ``text`` is the character as typed ("A" for the key "a"), "" for other keys.
+    """
     name: str
+    text: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -159,7 +163,7 @@ class Decoder:
         except UnicodeDecodeError:
             return 1, None
         low = ch.lower()
-        return n, Key(low if len(low) == 1 else ch)
+        return n, Key(low if len(low) == 1 else ch, ch)
 
     def _parse_escape(self, buf: bytearray):
         if len(buf) < 2:
@@ -476,6 +480,10 @@ class Terminal:
         out = self.out
         out.write(s)
         out.flush()
+
+    def set_mouse(self, on: bool) -> None:
+        self.mouse = on
+        self.write(_MOUSE_ON if on else _MOUSE_OFF)
 
     def _on_winch(self, signum, frame) -> None:
         self.resized = True

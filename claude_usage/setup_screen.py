@@ -136,7 +136,7 @@ class Setup:
         if isinstance(event, tui.Mouse):
             return self._mouse(event, info, height)
         if isinstance(event, tui.Key):
-            return self._key(event.name, info)
+            return self._key(event.name, info, event.text)
         return None
 
     def _items(self, info: UpdateInfo) -> list[str]:
@@ -153,9 +153,9 @@ class Setup:
         if NOTES not in items:
             self._notes = False
 
-    def _key(self, name: str, info: UpdateInfo) -> str | None:
+    def _key(self, name: str, info: UpdateInfo, typed: str = "") -> str | None:
         if self._edit is not None:
-            return self._edit_key(name)
+            return self._edit_key(name, typed)
         if name == "f10":
             return "save"
         if name in ("esc", "q"):
@@ -194,7 +194,7 @@ class Setup:
             self._category, self._item = category, PAGES[category][0]
         self._notes = False
 
-    def _edit_key(self, name: str) -> str | None:
+    def _edit_key(self, name: str, typed: str) -> str | None:
         number = settings.FIELDS[self._item].kind == "int"
         if name == "esc":
             self._edit = None
@@ -204,7 +204,7 @@ class Setup:
         elif name == "backspace":
             self._edit, self._bad = self._edit[:-1], ""
         elif len(name) == 1 and name.isprintable() and (not number or name in "0123456789"):
-            self._edit, self._bad = (self._edit + name)[:EDIT_MAX], ""
+            self._edit, self._bad = (self._edit + (typed or name))[:EDIT_MAX], ""
         return None
 
     def _accept(self) -> str | None:
@@ -344,8 +344,7 @@ class Setup:
             return [_safe(self.message)]
         if self._edit is not None:
             keys = "Enter accepts, Esc leaves it as it was."
-            text = settings.FIELDS[self._item].kind == "text"
-            return [f"{LABELS[self._item]} {self._bad}", self._bad] if self._bad else [f"{keys} Letters are typed as small letters."] * text + [keys]
+            return [f"{LABELS[self._item]} {self._bad}", self._bad] if self._bad else [keys]
         if self._notes:
             return ["Esc goes back."]
         github = ["GitHub is contacted only while one of the two boxes is on, or by Check now.",

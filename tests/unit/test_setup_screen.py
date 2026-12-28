@@ -244,7 +244,7 @@ def test_pasted_text_is_typed_and_its_newline_accepts():
     s = setup("Dashboard")
     press(s, "end", "enter")
     assert type_bytes(s, "\x1b[200~Mac é\n\x1b[201~".encode()) == ["changed"]
-    assert s.values["machine"] == "mac é"       # the decoder gives small letters only
+    assert s.values["machine"] == "Mac é"
 
 
 def test_capitals_already_there_stay():

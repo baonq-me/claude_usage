@@ -28,9 +28,19 @@ All settings are environment variables. The endpoints are unofficial, so every h
 | `CLAUDE_USAGE_PORT` | `8765` | Port of the web dashboard, beside the console or with `serve`. Same as `--port`. The address is always `127.0.0.1` |
 | `CLAUDE_USAGE_DATA_DIR` | `~/.claude_usage` | Folder for the exports of all machines. The dashboard reads it, `export` and the Import button write to it. Same as `--data-dir`. See [machines.md](machines.md) |
 | `CLAUDE_USAGE_MACHINE` | `machine-` and a short code | This computer's name in exports. Same as `--machine` |
+| `CLAUDE_USAGE_UPDATE_CHECK` | `0` | `1` looks for a new version once a day. See [updates.md](updates.md) |
+| `CLAUDE_USAGE_AUTO_UPDATE` | `0` | `1` also installs it at the next start |
+| `CLAUDE_USAGE_RELEASES_URL` | this repository's releases | Where new versions are looked for |
+| `CLAUDE_USAGE_SETTINGS` | `~/.claude_usage/settings.json` | The saved settings |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting. Its local logs are read from `projects/` in this folder. With `pace`, the console reads them only once the dashboard page is opened |
 | `NO_COLOR` | unset | Any value turns console colours off |
 
 There is no setting for where tokens are stored, because they are never stored. They live in memory only.
 
 Rate limit (HTTP 429) from the usage endpoint is not retried. Like Claude Code, the tool doesn't ask again for the server's `Retry-After` seconds, or for 5 minutes if there is none, capped at 1 hour.
+
+## Saved settings
+
+- Setup (`F2` in the console) saves to `~/.claude_usage/settings.json`, readable by you only. It never holds tokens, a name or an email address.
+- What wins: command-line flag, then environment variable, then saved setting, then default. Setup shows when a flag or variable overrides an option.
+- A damaged file or value is ignored, and the program says so at the start.

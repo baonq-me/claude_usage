@@ -16,6 +16,9 @@
   - `report.py`: weekly totals, filters and CSV exports from the logs; pure
   - `imports.py`: the data folder `~/.claude_usage`: `export`, reading other machines' files, saving uploads
   - `merge.py`: parses exported CSV files and combines machines without counting a reply twice; pure
+  - `settings.py`: saved settings (`~/.claude_usage/settings.json`); flag, then environment variable, then saved, then default
+  - `setup_screen.py`: the Setup screen (F2), pure
+  - `updates.py`: opt-in updates from GitHub releases: check, verify, install, put back
   - `shapes.py`: plain data classes shared by the forecast, log reader, console and web page
   - `views.py`: the htop-style screen (pure), in-memory history, key and mouse actions
   - `web.py`: the local dashboard server, beside the console (one poller for both) or alone with `serve` (127.0.0.1; pages and CSV files, plus the protected import form)
@@ -35,6 +38,8 @@
 - Tests never touch the network. Use mocks, the fake local server, or `tests/support/fault_proxy.py` for bad-network cases.
 - All HTTP goes through `net.py`, never `requests` directly, so timeouts and retries apply everywhere.
 - Refresh tokens can rotate, so replace the stored record right after every refresh.
+- Updates stay opt-in: with both options off, contact GitHub only when the user asks (Check now, `update`). Install only after every check in `docs/updates.md`, never into a git clone, and never while the program runs. Send GitHub nothing personal.
+- A release is a pushed tag `vX.Y.Z` that equals `__version__`. Publish one only when the user asks for it.
 - The endpoints are unofficial. Keep hosts and scopes overridable through environment variables, not hard-coded at call sites.
 - `docs/anthropic-apis.md` records every Anthropic endpoint the repo calls. Update it in the same change whenever a call is added, removed or changed, including its "checked live" table.
 - Commit messages must not mention Claude.
