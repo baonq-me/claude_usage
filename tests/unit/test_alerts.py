@@ -314,3 +314,23 @@ def test_method_option(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cli.main([])
     assert "invalid method 'nonsense'" in capsys.readouterr().err
+
+
+def test_estimates_ignore_habits_older_than_the_console_reads():
+    old, new = (shapes.Reply(NOW - d * 86400, "claude-opus-5-5", "s", "p", output=10) for d in (90, 1))
+    feed = alerts.LogFeed(Reader([old, new]), days=3650)
+    feed.refresh()
+    assert len(feed.replies) == 2 and feed.volume().first == new.at
+
+
+def test_estimates_are_the_same_with_a_longer_log_history():
+    found = [shapes.Reply(NOW - h * 3600, "claude-opus-5-5", "s", "p", output=10 + h % 7 * (50 if h > 95 * 24 else 1))
+             for h in range(200 * 24, 0, -2)]  # oldest first, like the log reader
+    tables = []
+    for days in (alerts.LOG_DAYS, 3650):
+        feed = alerts.LogFeed(Reader(found), days=days)
+        feed.refresh()
+        volume = feed.volume()
+        tables.append([volume.total(NOW - d * 86400, NOW) for d in range(1, alerts.LOG_DAYS - 1)])
+        assert volume.first >= NOW - (alerts.LOG_DAYS + 1) * 86400
+    assert tables[0] == tables[1]

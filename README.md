@@ -71,6 +71,12 @@ python -m claude_usage serve
 - Shows the live limits, the early-limit alert, what each estimation method says, and the last 8 full weeks by model and project, with CSV downloads.
 - The weekly report comes from the token counts in Claude Code's local logs, never message text. More in [the dashboard docs](docs/dashboard.md).
 
+### Several machines
+
+- On each other machine, `python -m claude_usage export --machine laptop` writes its token counts to `~/.claude_usage`. No sign-in needed.
+- Copy the file into `~/.claude_usage` on your main machine, use **Import** in the dashboard, or let all machines share one synced folder with `--data-dir`.
+- Every reply counts once, however often it is imported. More in [the docs](docs/machines.md).
+
 Without a terminal, it reads the code from stdin and prints one line per update.
 
 ## Develop
@@ -85,6 +91,7 @@ pytest   # unit/, integration/ and network/, no internet; counts in tests/README
 - [Anthropic APIs used](docs/anthropic-apis.md): every endpoint this tool calls, and what is known about it
 - [Console](docs/console.md): the three layouts, keys and mouse, how it follows htop, output without a terminal
 - [Web dashboard](docs/dashboard.md): what it shows, where the numbers come from, CSV files, security
+- [Several machines](docs/machines.md): export, import and how double counting is avoided
 - [Sign-in and tokens](docs/oauth.md): the sign-in flow, why the client ID is fixed, scope, short link format, in-memory tokens, when you must log in again
 - [Configuration](docs/configuration.md): environment variables
 - [Tests](tests/README.md): what is covered and how

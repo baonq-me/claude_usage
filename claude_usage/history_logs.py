@@ -19,6 +19,8 @@ NO_LOGS = "no Claude Code logs found"
 UNKNOWN = "unknown"
 SYNTHETIC = "<synthetic>"   # lines Claude Code writes itself, no model was called
 HOMES = re.compile(r"(?:/Users|/home|/export/home|[A-Za-z]:[\\/]Users)[\\/][^\\/]+[\\/]*", re.IGNORECASE)
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
+TEXT_MAX = 300
 _BUFFER = 1 << 20
 _TAIL = 64                  # bytes before the offset that must be unchanged to read on from there
 
@@ -186,10 +188,11 @@ def _time(value) -> float | None:
 
 
 def _text(value) -> str:
-    """A short label. Broken surrogates are replaced so it can always be written as UTF-8."""
+    """A short label without control characters, so that every export can be read back."""
     if not value or not isinstance(value, str):
         return UNKNOWN
-    return sys.intern(value.encode("utf-8", "replace").decode())
+    value = CONTROL.sub(" ", value.encode("utf-8", "replace").decode())[:TEXT_MAX].strip()
+    return sys.intern(value or UNKNOWN)
 
 
 def _project(cwd) -> str:

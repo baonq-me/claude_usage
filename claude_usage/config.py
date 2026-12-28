@@ -1,5 +1,6 @@
 """Constants for the Claude OAuth flow (unofficial; mirrors Claude Code's public client)."""
 import os
+from pathlib import Path
 
 CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 # Claude Code 2.1.337 uses claude.com/cai/...; the older host was https://claude.ai/oauth/authorize
@@ -48,6 +49,9 @@ WHEEL_ROWS = max(1, int(os.environ.get("CLAUDE_USAGE_WHEEL_ROWS", "3")))  # hist
 METHOD = os.environ.get("CLAUDE_USAGE_METHOD", "pace").strip().lower() or "pace"
 # Local web dashboard (`serve`). It always binds to 127.0.0.1; only the port can be changed.
 PORT = int(os.environ.get("CLAUDE_USAGE_PORT", "8765"))
+# Exports of other machines: `serve` reads every *.csv here, `export` and the Import button write here.
+DATA_DIR = Path(os.environ.get("CLAUDE_USAGE_DATA_DIR") or "~/.claude_usage").expanduser()
+MACHINE = os.environ.get("CLAUDE_USAGE_MACHINE", "").strip() or None  # this computer's name in exports
 SHOW_EMAIL = os.environ.get("CLAUDE_USAGE_SHOW_EMAIL", "0").strip().lower() in ("1", "true", "yes", "on")  # else masked
 
 # Network resilience. Short timeouts keep a poor link from stalling the app; transient

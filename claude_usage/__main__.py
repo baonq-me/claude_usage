@@ -1,6 +1,8 @@
 """CLI: python -m claude_usage [--once [--raw]] [--interval N] [--layout htop|compact|line] [--no-mouse]
      [--method pace|routine|odds|all]
      python -m claude_usage serve [--port N] [--no-browser] [--interval N] [--method ...]
+                                    [--data-dir FOLDER] [--machine NAME]
+     python -m claude_usage export [--data-dir FOLDER] [--machine NAME] [--weeks N]
 
 Each run signs in from scratch: tokens are kept in memory only, so they are gone
 when the program exits.
@@ -11,10 +13,11 @@ import sys
 import threading
 import time
 import webbrowser
+from pathlib import Path
 
 import requests
 
-from . import alerts, config, console, oauth, profile, shapes, usage, views, web
+from . import alerts, config, console, imports, oauth, profile, shapes, usage, views, web
 
 MAX_CODE_ATTEMPTS = 3
 
@@ -47,7 +50,7 @@ def _plan() -> str | None:
 def _serve(a) -> int:
     """The web dashboard. The port is taken before the sign-in, so a busy one fails at once."""
     try:
-        server = web.Server(a.port, web.Dashboard(a.interval, a.method))
+        server = web.Server(a.port, web.Dashboard(a.interval, a.method, folder=imports.Folder(a.data_dir, a.machine)))
     except (OSError, OverflowError) as e:
         print(f"error: can't use port {a.port}: {e}. Choose another with --port", file=sys.stderr)
         return 1
@@ -63,12 +66,20 @@ def _serve(a) -> int:
     return 0
 
 
+def _export(a) -> int:
+    """Write this computer's token counts to a file that another machine's dashboard can read."""
+    path, count = imports.export(a.data_dir, a.machine, a.weeks)
+    print(f"Wrote {path}: {count:,} replies as {a.machine!r}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="claude_usage",
         description="Sign in, then show Claude subscription usage. Tokens stay in memory only.")
-    p.add_argument("command", nargs="?", choices=["serve"],
-                   help="serve: show a web dashboard on this computer only, instead of the live console")
+    p.add_argument("command", nargs="?", choices=["serve", "export"],
+                   help="serve: show a web dashboard on this computer only, instead of the live console. "
+                        "export: write this computer's token counts to a file for another machine's dashboard (no sign-in)")
     p.add_argument("--once", action="store_true", help="print usage once and exit instead of the live console")
     p.add_argument("--raw", action="store_true", help="with --once: print the full JSON response")
     p.add_argument("--interval", type=int, default=config.POLL_INTERVAL_S,
@@ -84,9 +95,22 @@ def main(argv: list[str] | None = None) -> int:
                         "all (two must agree) also read token counts from Claude Code's local logs (default %(default)s)")
     p.add_argument("--port", type=int, default=config.PORT, help="with serve: local port (default %(default)s)")
     p.add_argument("--no-browser", action="store_true", help="with serve: don't open the page in a browser")
+    p.add_argument("--data-dir", "--out", type=lambda s: Path(s).expanduser(), default=config.DATA_DIR, metavar="FOLDER",
+                   help="with serve and export: folder for the files of all machines (default %(default)s)")
+    p.add_argument("--machine", default=config.MACHINE, metavar="NAME",
+                   help="with serve and export: this computer's name in exports (default: machine- and a short code)")
+    p.add_argument("--weeks", type=int, metavar="N",
+                   help="with export: only the last N full weeks and this one (default: everything)")
     a = p.parse_args(argv)
     if a.command and a.once:
-        p.error("serve and --once can't be used together")
+        p.error(f"{a.command} and --once can't be used together")
+    if a.weeks is not None and not 1 <= a.weeks <= 5000:
+        p.error("--weeks must be at least 1")
+    if a.command:
+        try:
+            a.machine = imports.machine_name(a.machine)
+        except ValueError as e:
+            p.error(str(e))
     if a.method not in shapes.METHOD_CHOICES:  # likewise a bad CLAUDE_USAGE_METHOD
         p.error(f"invalid method {a.method!r} (choose from {', '.join(shapes.METHOD_CHOICES)})")
     if a.layout not in views.LAYOUTS:  # a bad CLAUDE_USAGE_LAYOUT default isn't checked by argparse
@@ -95,6 +119,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.command == "serve":
             return _serve(a)
+        if a.command == "export":
+            return _export(a)
         login()
         if not a.once:
             return console.run(a.interval, layout=a.layout, mouse=not a.no_mouse, show_email=a.show_email, method=a.method)
@@ -111,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
             plan = _plan()
             if plan:  # the plan only: --once output may be logged, so no name or email
                 print(f"{'plan':10} {plan}")
-    except (oauth.AuthError, requests.RequestException, ValueError) as e:
+    except (oauth.AuthError, requests.RequestException, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except EOFError:
