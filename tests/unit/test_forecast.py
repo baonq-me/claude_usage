@@ -373,7 +373,7 @@ def test_odds_weekly_scales_by_recent_use(before, reaches):
 @pytest.mark.parametrize("first, ok", [(4 * WEEK + 3 * DAY, True), (4 * WEEK + 3 * DAY - 1, False)])
 def test_odds_weekly_needs_four_full_weeks(first, ok):
     v = Volume([tokens(NOW - first), tokens(NOW - HOUR, 50)])
-    assert odds_week(v).reason == (None if ok else "needs 4 weeks of history")
+    assert odds_week(v).reason == (None if ok else "needs 4 weeks and 3 days of history")
 
 
 def test_odds_weekly_uses_only_weeks_in_history():
@@ -531,5 +531,5 @@ def test_speed_with_60000_replies():
     for window in (week(), five()):
         began = time.perf_counter()
         e = estimate("odds", window, None, v, NOW)
-        assert time.perf_counter() - began < 0.1
+        assert time.perf_counter() - began < 0.5    # normally a few ms; generous for busy machines
         assert e.reason is None

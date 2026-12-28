@@ -41,6 +41,7 @@ NEEDS_12H = "needs 12 h since the window started"
 NEEDS_LOGS = "needs Claude Code's local logs"
 NEEDS_USE = "needs more use in this window"
 NEEDS_WEEKS = "needs 4 weeks of history"
+NEEDS_WEEKS_ODDS = "needs 4 weeks and 3 days of history"
 NEEDS_WINDOWS = "needs 20 past 5-hour windows"
 
 PRICES = (("fable", 8.0), ("mythos", 8.0), ("opus", 4.0), ("sonnet", 2.0), ("haiku", 0.1))
@@ -258,7 +259,7 @@ def _odds(window: Window, volume: Volume, need: float, now: float, odds_min: flo
     weekly = window.length == WEEK
     crossings = (_weekly_crossings if weekly else _five_hour_crossings)(window, volume, need, now)
     if crossings is None:
-        return Estimate("odds", reason=NEEDS_WEEKS if weekly else NEEDS_WINDOWS)
+        return Estimate("odds", reason=NEEDS_WEEKS_ODDS if weekly else NEEDS_WINDOWS)
     reached = [at for at in crossings if at is not None]
     odds = len(reached) / len(crossings)
     enough = odds >= (ODDS_MIN[window.length] if odds_min is None else odds_min)
