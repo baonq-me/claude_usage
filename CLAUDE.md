@@ -16,6 +16,7 @@
   - `report.py`: weekly totals, filters and CSV exports from the logs; pure
   - `shapes.py`: plain data classes shared by the forecast, log reader, console and web page
   - `views.py`: htop / compact / line layouts (pure), in-memory history, F2 cycle, key and mouse actions
+  - `web.py`: the local dashboard server for `serve` (127.0.0.1, GET only, Host check)
   - `web_page.py`: the dashboard page (HTML and SVG as a string), works without JavaScript; pure
   - `tui.py`: stdlib terminal engine after htop (no curses): key and SGR mouse decoder, scroll panel, function bar, diff screen, terminal restore
   - `__main__.py`: the CLI (sign in, then console or `--once`)
@@ -49,6 +50,7 @@
 source .venv/bin/activate
 python -m claude_usage            # sign in, then live console
 python -m claude_usage --once     # sign in, print once
+python -m claude_usage serve      # sign in, then web dashboard on 127.0.0.1:8765
 pip install -r requirements-dev.txt && pytest   # tests
 python -m tests.counts --write                  # refresh the test-count tables
 ```

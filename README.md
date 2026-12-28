@@ -61,6 +61,16 @@ python -m claude_usage
 | `--no-mouse` | Don't capture the mouse (normal text selection) |
 | `--show-email` | Show the full account email in the header (masked by default) |
 
+### Web dashboard
+
+```bash
+python -m claude_usage serve
+```
+
+- Signs in the same way, then opens `http://127.0.0.1:8765`. Only this computer can reach it.
+- Shows the live limits, the early-limit alert, what each estimation method says, and the last 8 full weeks by model and project, with CSV downloads.
+- The weekly report comes from the token counts in Claude Code's local logs, never message text. More in [the dashboard docs](docs/dashboard.md).
+
 Without a terminal, it reads the code from stdin and prints one line per update.
 
 ## Develop
@@ -74,6 +84,7 @@ pytest   # unit/, integration/ and network/, no internet; counts in tests/README
 
 - [Anthropic APIs used](docs/anthropic-apis.md): every endpoint this tool calls, and what is known about it
 - [Console](docs/console.md): the three layouts, keys and mouse, how it follows htop, output without a terminal
+- [Web dashboard](docs/dashboard.md): what it shows, where the numbers come from, CSV files, security
 - [Sign-in and tokens](docs/oauth.md): the sign-in flow, why the client ID is fixed, scope, short link format, in-memory tokens, when you must log in again
 - [Configuration](docs/configuration.md): environment variables
 - [Tests](tests/README.md): what is covered and how

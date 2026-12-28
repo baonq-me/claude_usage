@@ -210,9 +210,9 @@ def _span(seconds: float) -> str:
 
 
 def _clock(at: float, now: float) -> str:
-    """Local time: 23:20 within a day, Wed 10:30 within a week, else 12 Dec 10:30."""
+    """Local time: 23:20 today or within 6 hours, Wed 10:30 within a week, else 12 Dec 10:30."""
     t = dt.datetime.fromtimestamp(at)
-    if abs(at - now) < shapes.DAY:
+    if t.date() == dt.date.fromtimestamp(now) or abs(at - now) < 6 * shapes.HOUR:
         return f"{t:%H:%M}"
     return f"{t:%a %H:%M}" if abs(at - now) < shapes.WEEK else f"{t.day} {t:%b %H:%M}"
 

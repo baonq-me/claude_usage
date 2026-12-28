@@ -1,5 +1,6 @@
 """CLI: python -m claude_usage [--once [--raw]] [--interval N] [--layout htop|compact|line] [--no-mouse]
      [--method pace|routine|odds|all]
+     python -m claude_usage serve [--port N] [--no-browser] [--interval N] [--method ...]
 
 Each run signs in from scratch: tokens are kept in memory only, so they are gone
 when the program exits.
@@ -8,10 +9,11 @@ import argparse
 import json
 import sys
 import time
+import webbrowser
 
 import requests
 
-from . import alerts, config, console, oauth, profile, shapes, usage, views
+from . import alerts, config, console, oauth, profile, shapes, usage, views, web
 
 MAX_CODE_ATTEMPTS = 3
 
@@ -41,10 +43,30 @@ def _plan() -> str | None:
         return None
 
 
+def _serve(a) -> int:
+    """The web dashboard. The port is taken before the sign-in, so a busy one fails at once."""
+    try:
+        server = web.Server(a.port, web.Dashboard(a.interval, a.method))
+    except (OSError, OverflowError) as e:
+        print(f"error: can't use port {a.port}: {e}. Choose another with --port", file=sys.stderr)
+        return 1
+    try:
+        login()
+        print(f"Dashboard: {server.url} (this computer only). Ctrl-C stops it.", flush=True)
+        if not a.no_browser:
+            webbrowser.open(server.url)
+        web.serve(server)
+    finally:
+        server.server_close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="claude_usage",
         description="Sign in, then show Claude subscription usage. Tokens stay in memory only.")
+    p.add_argument("command", nargs="?", choices=["serve"],
+                   help="serve: show a web dashboard on this computer only, instead of the live console")
     p.add_argument("--once", action="store_true", help="print usage once and exit instead of the live console")
     p.add_argument("--raw", action="store_true", help="with --once: print the full JSON response")
     p.add_argument("--interval", type=int, default=config.POLL_INTERVAL_S,
@@ -58,13 +80,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--method", choices=shapes.METHOD_CHOICES, default=config.METHOD,
                    help="how early-limit alerts are estimated: pace uses live readings only; routine, odds and "
                         "all (two must agree) also read token counts from Claude Code's local logs (default %(default)s)")
+    p.add_argument("--port", type=int, default=config.PORT, help="with serve: local port (default %(default)s)")
+    p.add_argument("--no-browser", action="store_true", help="with serve: don't open the page in a browser")
     a = p.parse_args(argv)
+    if a.command and a.once:
+        p.error("serve and --once can't be used together")
     if a.method not in shapes.METHOD_CHOICES:  # likewise a bad CLAUDE_USAGE_METHOD
         p.error(f"invalid method {a.method!r} (choose from {', '.join(shapes.METHOD_CHOICES)})")
     if a.layout not in views.LAYOUTS:  # a bad CLAUDE_USAGE_LAYOUT default isn't checked by argparse
         p.error(f"invalid layout {a.layout!r} (choose from {', '.join(views.LAYOUTS)})")
 
     try:
+        if a.command == "serve":
+            return _serve(a)
         login()
         if not a.once:
             return console.run(a.interval, layout=a.layout, mouse=not a.no_mouse, show_email=a.show_email, method=a.method)
