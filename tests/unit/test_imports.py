@@ -175,7 +175,7 @@ def test_unsaveable_upload_says_so(tmp_path):
 
 
 def test_export_and_import_again_changes_no_total(tmp_path):
-    local = [Reply(NOW - 86400 * d - .5, "claude-fable-5", f"s{d % 7}", "demo", 1, d, 3, 4, id=f"{d:016x}") for d in range(1, 60)]
+    local = [Reply(NOW - 86400 * d - 1, "claude-fable-5", f"s{d % 7}", "demo", 1, d, 3, 4, id=f"{d:016x}") for d in range(1, 60)]
     export(tmp_path, local, "mac")
     export(tmp_path, local, "copy of mac")          # a synced ~/.claude on another machine
     f = imports.Folder(tmp_path, "mac")
