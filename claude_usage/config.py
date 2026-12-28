@@ -2,6 +2,8 @@
 import os
 from pathlib import Path
 
+from . import settings
+
 CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 # Claude Code 2.1.337 uses claude.com/cai/...; the older host was https://claude.ai/oauth/authorize
 AUTH_URL = os.environ.get("CLAUDE_AUTHORIZE_URL", "https://claude.com/cai/oauth/authorize")
@@ -38,21 +40,39 @@ if FORBIDDEN_SCOPES & set(SCOPES.split()):
 
 REFRESH_MARGIN_S = 300  # refresh 5 min before expiry
 DEFAULT_REFRESH_TTL_S = 30 * 86400  # assumed login lifetime when the server gives none (as Claude Code)
-POLL_INTERVAL_S = int(os.environ.get("CLAUDE_USAGE_INTERVAL", "300"))  # console update period
+
+# Settings of the Setup screen: environment variable, then saved setting, then default.
+SAVED, SETTINGS_PROBLEM = settings.load()
+
+
+def _setting(name: str) -> object:
+    f = settings.FIELDS[name]
+    saved = SAVED.get(name, f.default)
+    text = os.environ.get(f.env, "").strip()
+    if not text:
+        return saved
+    if f.kind == "int":
+        return int(text)
+    if f.kind == "bool":  # an unclear word keeps the default, whatever it is
+        return False if text.lower() in ("0", "false", "no", "off") else True if text.lower() in ("1", "true", "yes", "on") else f.default
+    return text.lower() if f.kind == "choice" else text
+
+
+POLL_INTERVAL_S = _setting("interval")  # console update period
 
 # Console screen (htop-style TUI).
-MOUSE = os.environ.get("CLAUDE_USAGE_MOUSE", "1").strip().lower() not in ("0", "false", "no", "off")
+MOUSE = _setting("mouse")
 WHEEL_ROWS = max(1, int(os.environ.get("CLAUDE_USAGE_WHEEL_ROWS", "3")))  # history rows per wheel notch
 # Early-limit alerts: how to judge whether a limit will be reached before it resets.
 # pace (live readings only) | routine | odds | all (two must agree); all but pace read local logs.
-METHOD = os.environ.get("CLAUDE_USAGE_METHOD", "pace").strip().lower() or "pace"
+METHOD = _setting("method")
 # Local web dashboard, beside the console or alone (`serve`). It always binds to 127.0.0.1; only the port can be changed.
-PORT = int(os.environ.get("CLAUDE_USAGE_PORT", "8765"))
-WEB = os.environ.get("CLAUDE_USAGE_WEB", "1").strip().lower() not in ("0", "false", "no", "off")  # dashboard beside the console
+PORT = _setting("port")
+WEB = _setting("web")  # dashboard beside the console
 # Exports of other machines: the dashboard reads every *.csv here, `export` and the Import button write here.
-DATA_DIR = Path(os.environ.get("CLAUDE_USAGE_DATA_DIR") or "~/.claude_usage").expanduser()
-MACHINE = os.environ.get("CLAUDE_USAGE_MACHINE", "").strip() or None  # this computer's name in exports
-SHOW_EMAIL = os.environ.get("CLAUDE_USAGE_SHOW_EMAIL", "0").strip().lower() in ("1", "true", "yes", "on")  # else masked
+DATA_DIR = Path(_setting("data_dir")).expanduser()
+MACHINE = _setting("machine") or None  # this computer's name in exports
+SHOW_EMAIL = _setting("show_email")  # else masked
 
 # Network resilience. Short timeouts keep a poor link from stalling the app; transient
 # failures (connection errors, timeouts, broken responses, 5xx) are retried with backoff.
@@ -70,3 +90,8 @@ RATE_LIMIT_HOLD_S = 300.0
 RATE_LIMIT_HOLD_MAX_S = 3600.0
 MANUAL_REFRESH_S = 3.0  # F5, r or a click on Update: at most one update in this time
 CONSOLE_RETRY_MIN_S = float(os.environ.get("CLAUDE_CONSOLE_RETRY", "15"))  # after a failed update: 15, 30, 60, ... up to the interval
+
+# New versions of this tool. Both are off by default; while they are off GitHub is never contacted.
+UPDATE_CHECK = _setting("update_check")  # look once a day and say so
+UPDATE_AUTO = _setting("update_auto")    # also install, at the next start, before the sign-in
+RELEASES_URL = os.environ.get("CLAUDE_USAGE_RELEASES_URL", "https://api.github.com/repos/baonq-me/claude_usage/releases")

@@ -38,7 +38,7 @@ def server():
 
 def _run(server, tmp_path, args, stdin, **extra_env):
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith("CLAUDE_") and k.lower() not in
+           if (not k.startswith("CLAUDE_") or k == "CLAUDE_USAGE_SETTINGS") and k.lower() not in
            ("http_proxy", "https_proxy", "all_proxy", "no_proxy")}
     env.update({
         "CLAUDE_TOKEN_URL": server.token_url,

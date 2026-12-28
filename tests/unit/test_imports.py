@@ -304,6 +304,6 @@ def test_export_command_errors(tmp_path, monkeypatch, capsys):
 
 def test_default_folder(monkeypatch):
     monkeypatch.delenv("CLAUDE_USAGE_DATA_DIR", raising=False)
-    assert runpy.run_path(config.__file__)["DATA_DIR"] == Path.home() / ".claude_usage"
+    assert runpy.run_module("claude_usage.config")["DATA_DIR"] == Path.home() / ".claude_usage"
     monkeypatch.setenv("CLAUDE_USAGE_DATA_DIR", "~/Sync/usage")
-    assert runpy.run_path(config.__file__)["DATA_DIR"] == Path.home() / "Sync" / "usage"
+    assert runpy.run_module("claude_usage.config")["DATA_DIR"] == Path.home() / "Sync" / "usage"

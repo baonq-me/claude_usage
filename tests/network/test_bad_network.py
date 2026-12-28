@@ -340,7 +340,7 @@ def test_sign_in_with_server_down_is_a_clean_error(net_config, proxy):
 # --- the CLI and the console as real processes -------------------------------------------------
 
 def _env(**extra):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_")}
+    env = {k: v for k, v in os.environ.items() if (not k.startswith("CLAUDE_") or k == "CLAUDE_USAGE_SETTINGS")}
     env.update({"NO_PROXY": "127.0.0.1,localhost", "CLAUDE_CONNECT_TIMEOUT": str(TIMEOUT),
                 "CLAUDE_READ_TIMEOUT": str(TIMEOUT), "CLAUDE_TOKEN_READ_TIMEOUT": str(TIMEOUT),
                 "CLAUDE_RETRY_BACKOFF": "0.01", **extra})
