@@ -16,8 +16,8 @@ NONCE = "{{NONCE}}"
 WEEK_CHOICES = (4, 8, 12)
 FAMILIES = ("Opus", "Fable", "Sonnet", "Haiku", "Mythos", "Other")  # stack order; each has its own colour
 METHOD_NAMES = {"pace": "Recent pace", "routine": "Weekly routine", "odds": "Odds from past windows"}
-ALERT_BASIS = {"pace": "From recent pace while active.", "routine": "From your weekly routine.",
-               "odds": "From the odds in past windows.", "all": "At least two methods agree."}
+ALERT_BASIS = {"pace": "Estimated from your recent pace.", "routine": "Estimated from your weekly routine.",
+               "odds": "Estimated from your past windows.", "all": "At least two methods agree."}
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 CSV_FILES = ("weekly.csv", "daily.csv", "replies.csv")
 WARN_PCT, CRIT_PCT = 70, 90
