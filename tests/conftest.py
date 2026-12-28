@@ -38,6 +38,13 @@ def fast_retries(monkeypatch):
     monkeypatch.setattr(config, "RETRY_AFTER_MAX_S", 0.05)
 
 
+@pytest.fixture(autouse=True)
+def own_data_folder(monkeypatch, tmp_path):
+    """Never read or write the developer's real data folder."""
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "default-data-folder")
+    monkeypatch.setattr(config, "MACHINE", None)
+
+
 @pytest.fixture
 def default_config(monkeypatch):
     """Pin config to the built-in defaults, whatever the developer's environment says."""

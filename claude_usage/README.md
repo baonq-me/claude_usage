@@ -14,6 +14,8 @@
 | `forecast.py` | Pure maths: will a window likely reach 100% well before its reset? Methods `pace`, `routine`, `odds` and `all`, plus `Samples` (live readings), `Volume` (token sums) and `AlertTracker` (two checks in a row) |
 | `history_logs.py` | Reads token counts, model, time, session and folder name from Claude Code's local logs, read-only and incrementally. Never message text |
 | `report.py` | Weekly totals, filters and CSV text from those replies. Pure |
+| `imports.py` | The data folder (`~/.claude_usage`): `export` writes this computer's replies, `Folder` reads other machines' files and keeps uploaded ones |
+| `merge.py` | Reads an exported CSV back and combines machines, each reply once. Pure |
 | `shapes.py` | Plain data classes shared by the forecast, log reader, console and web page. No I/O |
 | `web.py` | `serve`: a standard-library server on 127.0.0.1. `Dashboard` updates usage, logs and estimates in one background thread; requests render the page or a CSV. Checks the `Host` header, GET and HEAD only |
 | `web_page.py` | The dashboard page as one HTML string: charts are SVG drawn here, every value is escaped, nothing external. Pure |

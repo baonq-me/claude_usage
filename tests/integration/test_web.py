@@ -4,7 +4,9 @@ Checks: The page and the three CSV files with filters, HEAD, unknown paths and m
 while the logs are read. Only this computer: bound to 127.0.0.1, foreign, missing or repeated
 `Host` headers refused, security headers, a fresh nonce per page. No name, email, token, full
 path or message text in any reply. Failed updates keep the last numbers. A plan without a
-5-hour limit. `serve` as a subprocess: sign-in, address, page, Ctrl-C, busy port.
+5-hour limit. Imports: another machine's export is added once, kept in the data folder, filtered
+and downloaded; only the page itself can send one (Origin, Host, code), size and form checks.
+`serve` as a subprocess: sign-in, address, page, Ctrl-C, busy port.
 """
 import csv
 import datetime as dt
@@ -25,7 +27,7 @@ import urllib.parse
 import pytest
 
 import claude_usage.__main__ as cli
-from claude_usage import alerts, console, history_logs, web
+from claude_usage import alerts, console, history_logs, imports, report, shapes, web
 from ..support.fake_server import FakeServer
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -65,7 +67,7 @@ def board(tmp_path):
     poller = console.Poller(300, fetch=lambda: (usage_data(), None, None, None))
     prof = console.ProfilePoller(fetch=lambda: ({"name": "Alex Tran", "email": "alex@example.com", "plan": "Max", "org": "Example Co"}, None))
     feed = alerts.LogFeed(history_logs.LogReader(tmp_path / "projects"), days=web.LOG_DAYS)
-    return web.Dashboard(300, "pace", feed=feed, poller=poller, prof=prof)
+    return web.Dashboard(300, "pace", feed=feed, poller=poller, prof=prof, folder=imports.Folder(tmp_path / "data", "mac"))
 
 
 @pytest.fixture
@@ -152,8 +154,8 @@ def test_localhost_is_accepted(server):
     assert ask(server, host=[f"localhost:{server.server_address[1]}"])[0].status == 200
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "OPTIONS"])
-def test_only_get_and_head(server, method):
+@pytest.mark.parametrize("method", ["PUT", "DELETE", "OPTIONS", "PATCH"])
+def test_other_methods_are_refused(server, method):
     assert ask(server, method=method)[0].status == 501
 
 
@@ -185,9 +187,9 @@ def test_filters_reach_page_and_csv(server):
 
 
 @pytest.mark.parametrize("query, expected", [
-    ("", (8, None, None)), ("weeks=12&model=Opus&project=x", (12, "Opus", "x")), ("weeks=9999999", (8, None, None)),
-    ("weeks=-4", (8, None, None)), ("weeks=abc", (8, None, None)), ("model=&project=", (8, None, None)),
-    ("project=" + "x" * 5000, (8, None, "x" * web.FILTER_MAX)), ("project=a%26b", (8, None, "a&b")),
+    ("", (8, None, None, None)), ("weeks=12&model=Opus&project=x&machine=m", (12, "Opus", "x", "m")), ("weeks=9999999", (8, None, None, None)),
+    ("weeks=-4", (8, None, None, None)), ("weeks=abc", (8, None, None, None)), ("model=&project=", (8, None, None, None)),
+    ("project=" + "x" * 5000, (8, None, "x" * web.FILTER_MAX, None)), ("project=a%26b", (8, None, "a&b", None)),
 ])
 def test_filter_values(query, expected):
     assert web.filters(query) == expected
@@ -302,12 +304,128 @@ def test_no_logs_still_shows_live_limits(tmp_path):
     assert "no Claude Code logs found" in html and "74" in html
 
 
+# --- imports from other machines -------------------------------------------------------------------
+
+def laptop_file(n=20, machine="laptop", first=0, **kw):
+    now = time.time()
+    return report.rows_csv([shapes.Reply(now - 86400 * (8 + i), "claude-opus-5-5", f"L{i}", "phone-app", 1, 7, 0, 0, id=f"{i:016x}")
+                            for i in range(first, first + n)], machine, **kw).encode()
+
+
+def send(srv, files, token=None, origin=None, host=None, path="/import", fields=(), raw=None, length=None):
+    port = srv.server_address[1]
+    parts = [("token", None, (srv.dashboard.token if token is None else token).encode())]
+    parts += [(k, None, v.encode()) for k, v in fields] + [("file", n, d) for n, d in files]
+    body = b"".join(b'--XX\r\nContent-Disposition: form-data; name="' + k.encode() + b'"' + (f'; filename="{n}"'.encode() if n is not None else b"")
+                    + b"\r\n\r\n" + d + b"\r\n" for k, n, d in parts) + b"--XX--\r\n"
+    body = body if raw is None else raw
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    c.putrequest("POST", path, skip_host=True)
+    c.putheader("Host", host or f"127.0.0.1:{port}")
+    if origin != "":
+        c.putheader("Origin", origin or f"http://127.0.0.1:{port}")
+    c.putheader("Content-Type", "multipart/form-data; boundary=XX")
+    c.putheader("Content-Length", str(len(body) if length is None else length))
+    c.endheaders()
+    c.send(body)
+    r = c.getresponse()
+    text = r.read().decode()
+    c.close()
+    return r, text
+
+
+def test_import_adds_a_machine_once_and_keeps_it(server, board, tmp_path):
+    before = sum(int(w["output_tokens"]) for w in rows(ask(server, "/weekly.csv")[1]))
+    r, _ = send(server, [("replies.csv", laptop_file())], fields=[("weeks", "8"), ("project", "a&b"), ("model", "")])
+    assert r.status == 303 and r.getheader("Location") == "/?weeks=8&project=a%26b"
+    first = board.imported
+    assert [(i.name, i.rows, i.new, i.known) for i in first] == [("laptop", 20, 20, 0)]
+    after = sum(int(w["output_tokens"]) for w in rows(ask(server, "/weekly.csv")[1]))
+    assert after == before + 20 * 7
+    send(server, [("replies.csv", laptop_file()), ("more.csv", laptop_file(10, first=15))])
+    assert [(i.new, i.known) for i in board.imported] == [(0, 20), (5, 5)]
+    # after a restart the data folder still has it
+    again = imports.Folder(tmp_path / "data", "mac")
+    again.refresh()
+    assert len(again.replies) == 25
+
+
+def test_machine_filter_and_download(server):
+    send(server, [("replies.csv", laptop_file())])
+    got = rows(ask(server, "/replies.csv?machine=laptop&weeks=4")[1])
+    assert got and {g["machine"] for g in got} == {"laptop"}
+    assert {g["machine"] for g in rows(ask(server, "/replies.csv")[1])} == {"mac", "laptop"}
+
+
+def test_own_download_imported_again_adds_nothing(server, board):
+    own = ask(server, "/replies.csv?weeks=12")[1].encode()
+    send(server, [("replies.csv", own)])
+    [result] = board.imported
+    assert result.new == 0 and result.known == result.rows > 50
+
+
+def test_imports_never_reach_the_limit_estimates(server, board):
+    before = board.feed.volume().total(0, time.time())
+    send(server, [("replies.csv", laptop_file())])
+    assert board.feed.volume().total(0, time.time()) == before
+
+
+def test_imports_work_without_local_logs(tmp_path):
+    board = web.Dashboard(300, feed=alerts.LogFeed(history_logs.LogReader(tmp_path / "none")), folder=imports.Folder(tmp_path / "d", "mac"))
+    board.feed.refresh()
+    assert board.page(8).report_error == "no Claude Code logs found"
+    board.add_files([("replies.csv", laptop_file())])
+    page = board.page(8)
+    assert page.report_error is None and [m.name for m in page.report.machines] == ["laptop"]
+
+
+def test_files_dropped_into_the_folder_appear(board, tmp_path):
+    board.feed.refresh()
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "synced.csv").write_bytes(laptop_file())
+    (tmp_path / "data" / "broken.csv").write_text("nonsense")
+    board.tick()
+    page = board.page(8)
+    assert "laptop" in [m.name for m in page.report.machines] and [i.name for i in page.imports] == ["broken.csv"]
+
+
+@pytest.mark.parametrize("kw", [
+    dict(origin="https://evil.example"), dict(origin="null"), dict(origin=""), dict(origin="http://127.0.0.1:1"),
+    dict(host="evil.example"), dict(token="wrong"), dict(token="")])
+def test_only_the_page_itself_can_import(server, board, tmp_path, kw):
+    r, _ = send(server, [("replies.csv", laptop_file())], **kw)
+    assert r.status == 403 and board.imported == [] and not (tmp_path / "data").exists()
+
+
+@pytest.mark.parametrize("raw", [b"", b"nonsense", b"--XX\r\n\r\n", b'--XX\r\nContent-Disposition: form-data; name="token"\r\n\r\ncut'])
+def test_damaged_forms(server, raw):
+    assert send(server, [], raw=raw)[0].status == 400
+
+
+def test_too_large_and_wrong_place(server, monkeypatch):
+    assert send(server, [], path="/")[0].status == 404
+    assert send(server, [], length="-5")[0].status == 411
+    monkeypatch.setattr(web, "UPLOAD_MAX", 100)
+    r, text = send(server, [("replies.csv", laptop_file())])
+    assert r.status == 413 and "50 MB" in text
+
+
+def test_form_without_a_file_changes_nothing(server, board):
+    assert send(server, [("", b"")])[0].status == 303 and board.imported == []
+
+
+def test_file_content_with_dashes_and_line_ends_survives():
+    data = b"\r\n--X\r\n--XY\r\n\r\nend\r\n"
+    body = b'--XX\r\nContent-Disposition: form-data; name="file"; filename="a.csv"\r\nContent-Type: text/csv\r\n\r\n' + data + b"\r\n--XX--"
+    assert web.form_parts(body, "multipart/form-data; boundary=XX") == [("file", "a.csv", data)]
+
+
 # --- the command -----------------------------------------------------------------------------------
 
 def serve_env(fake, tmp_path):
     env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_") and not k.lower().endswith("_proxy")}
     return {**env, "CLAUDE_TOKEN_URL": fake.token_url, "CLAUDE_USAGE_URL": fake.usage_url,
-            "CLAUDE_PROFILE_URL": fake.profile_url, "CLAUDE_CONFIG_DIR": str(tmp_path),
+            "CLAUDE_PROFILE_URL": fake.profile_url, "CLAUDE_CONFIG_DIR": str(tmp_path), "CLAUDE_USAGE_DATA_DIR": str(tmp_path / "data"),
             "PYTHONPATH": str(REPO), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
             "NO_PROXY": "127.0.0.1,localhost", "HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9"}
 
