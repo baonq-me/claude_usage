@@ -345,7 +345,6 @@ def test_odd_releases_address(monkeypatch, address):
 
 @pytest.mark.parametrize("setup, message", [
     ({"broken": {"1.1.0"}}, "1.1.0 didn't start, 1.0.0 was put back"),
-    ({"pip_fails": {"1.1.0"}}, "1.1.0 couldn't be installed, 1.0.0 was put back"),
     ({"broken": {"1.1.0"}, "pip_fails": {"1.0.0"}}, f"-m pip install --force-reinstall --no-deps {url('1.0.0')}")])
 def test_put_back_and_remembered(machine, web, capsys, setup, message):
     vars(machine).update(setup)

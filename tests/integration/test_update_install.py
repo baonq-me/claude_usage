@@ -3,7 +3,8 @@
 Checks: A good update through a redirect, then a start as the new version. Nothing changes after
 a wrong digest, a foreign host, a redirect elsewhere, a file that is too large, a cut-off
 download or a missing wheel. A version that doesn't start, a pip that fails, breaks the files or
-hangs: the old version is put back; when that fails too, the message has the repair command. Two
+hangs: the old version is unchanged or put back; when that fails too, the message has the repair command. pip's own settings
+can't send an install elsewhere. Two
 programs at once install once. A killed program leaves no lock. Ctrl-C during pip ends the
 program only after the install is whole. A real restart runs the new version and never loops.
 """
@@ -44,7 +45,7 @@ HOOK = '''
 import os, pathlib, sys, time
 how, _, version = os.environ.get("FAKE_PIP", "").partition(" ")
 args = sys.orig_argv
-if how and "pip" in args and version in args[-1]:
+if how and "pip" in args and "install" in args and version in args[-1]:
     log = pathlib.Path(os.environ["FAKE_LOG"])
     with log.open("a") as f:
         f.write("pip\\n")
@@ -155,12 +156,12 @@ class Box:
         self.python, self.site, _ = venv
         self.github, self.folder = github, folder
 
-    def start(self, *args, pip="", **options):
+    def start(self, *args, pip="", env_more=None, **options):
         env = {"PATH": os.environ["PATH"], "HOME": str(self.folder), "NO_PROXY": "127.0.0.1", "PIP_NO_INDEX": "1",
                "PIP_CONFIG_FILE": os.devnull, "PYTHONIOENCODING": "utf-8", "FAKE_PIP": pip, "FAKE_LOG": str(self.folder / "log"),
                "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",   # anything else fails
                "CLAUDE_USAGE_SETTINGS": str(self.folder / "own" / "settings.json"),
-               "CLAUDE_USAGE_RELEASES_URL": self.github.base + self.github.api}
+               "CLAUDE_USAGE_RELEASES_URL": self.github.base + self.github.api, **(env_more or {})}
         return subprocess.Popen([self.python, *args], env=env, cwd=self.folder, text=True, encoding="utf-8",
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
 
@@ -228,16 +229,26 @@ def test_new_version_that_does_not_start_is_put_back_and_remembered(box):
     assert box.start("-m", "claude_usage", "start").communicate(timeout=20)[0] == "running 1.0.0 from None\n"
 
 
-@pytest.mark.parametrize("how, wait", [("break", 60), ("hang", 1)])
+@pytest.mark.parametrize("how, wait", [("break", 60), ("hang", 1), ("fail", 60)])
 def test_pip_fails_or_hangs(box, how, wait):
     out = box.install(pip=f"{how} 1.1.0", wait=wait)
-    assert "1.1.0 couldn't be installed, 1.0.0 was put back" in out and box.version() == "1.0.0" and box.pips() == 1
+    assert f"1.1.0 couldn't be installed, 1.0.0 {'was put back' if how == 'break' else 'is unchanged'}" in out and box.version() == "1.0.0" and box.pips() == 1
 
 
 def test_putting_back_fails(box):
     out = box.install(pip="break")
     assert "putting 1.0.0 back failed. To repair it: " in out and box.pips() == 2
     assert f"-m pip install --force-reinstall --no-deps {box.github.base}{box.github.path('1.0.0')}" in out
+
+
+def test_pip_set_up_to_install_elsewhere(box, tmp_path):
+    (tmp_path / "pip.conf").write_text(f"[install]\ntarget = {tmp_path / 'elsewhere'}\n")
+    env = dict(PIP_CONFIG_FILE=str(tmp_path / "pip.conf"))
+    out = box.start("-c", INSTALL, "60", env_more=env).communicate(timeout=60)[0]
+    assert "install elsewhere (target" in out and box.version() == "1.0.0"
+    env = dict(PIP_TARGET=str(tmp_path / "elsewhere"), PIP_DRY_RUN="1", PIP_REQUIRE_HASHES="1", PIP_PYTHON="/nowhere")
+    out = box.start("-c", INSTALL, "60", env_more=env).communicate(timeout=60)[0]
+    assert "done\n1.1.0" in out and box.version() == "1.1.0" and not (tmp_path / "elsewhere").exists()
 
 
 def test_two_at_once_install_once(box):
