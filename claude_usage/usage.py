@@ -110,12 +110,15 @@ def model_limits(raw: dict, allow: list[str] | None = None) -> dict:
 def summarize(raw: dict) -> dict:
     """Return {key: {used, left, resets_at, label[, weekly]}}; percentages are 0-100.
 
-    Always has five_hour and seven_day; per-model weekly windows (e.g. fable_7d) follow
-    when the server reports them and they pass CLAUDE_MODEL_LIMITS.
+    Always has seven_day. five_hour is left out when the server sends no such window (some
+    plans, e.g. verified Ultra accounts, have no 5-hour limit). Per-model weekly windows
+    (e.g. fable_7d) follow when the server reports them and they pass CLAUDE_MODEL_LIMITS.
     """
     out = {}
     for key, label in PLAN_WINDOWS.items():
         w = raw.get(key) or {}
+        if key == "five_hour" and w.get("utilization") is None and w.get("resets_at") is None:
+            continue  # no 5-hour limit; a window that just hasn't started has a utilization of 0
         out[key] = _entry(float(w.get("utilization") or 0), _iso(w.get("resets_at")), label)
     out.update(model_limits(raw))
     return out

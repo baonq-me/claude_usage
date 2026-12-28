@@ -72,6 +72,13 @@ def test_htop_meter_shows_idle_not_question_mark():
     assert line.endswith("0.0% idle]") and "?" not in line
 
 
+def test_no_five_hour_row_in_any_layout_when_the_plan_has_none():
+    s = views.State(summary=usage.summarize({"five_hour": None, "seven_day": {"utilization": 5}}), next_at=NOW + 300, now=NOW)
+    for layout in views.LAYOUTS:
+        text = "\n".join(views.render(layout, s, views.History(), tui.Panel(), 100, 20, PLAIN))
+        assert "5-hour" not in text and "5h " not in text and "idle" not in text
+
+
 def test_compact_and_line_show_idle():
     compact = views.render_compact(idle_state(), 80, 24, PLAIN)[0]
     assert "│   idle" in compact and "?" not in compact
